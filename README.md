@@ -1,4 +1,4 @@
-# Thaayam — family board
+# தாயம் (Thaayam) — family board
 
 A shared 7×7 Thaayam board you can play across countries with a room code or invite link.
 It's a static site (no server of our own): devices connect directly to each other with
@@ -7,24 +7,34 @@ WebRTC through PeerJS's free public broker. The host's browser holds the game.
 ## What we built
 - **Rooms:** create a room → share the 5-letter code or invite link → others join from any browser/phone.
 - **Live board:** everyone sees the same coins; each person taps "I'm this" to take a colour.
-- **Rules built in:** 1–4 sides, 1–6 coins each, shells roller or type in a real roll,
+- **Rules built in:** 1–4 sides, 6–12 coins each, cowrie shells (each 50/50) or two 0–3 dice chosen at setup, or type in a real roll; a chain that already overshoots ends the turn at once,
   chaining on 1/5/6/12, spawning with 1 (first) then 1/5, cutting, kuththaattam, exact finish.
+- **Sounds:** built-in cowrie clicks and brass dice rings; drop real recordings into `sounds/` (see its README) to use those instead.
+- **Feel:** chalk board on red-oxide floor, wooden pawns, cowries that tumble on every screen, coins that walk the path, a Kuththaattam banner on cuts, and synthesized sounds (mute button in the top bar; a chime when it's your colour's turn).
 - **Fix board:** move any coin anywhere by hand, give the turn to anyone, undo.
 - **Survives refreshes:** the host can reload and pick up where it left off; if the host
   disappears, a guest can carry on hosting from its own copy.
 
 ## Rules as implemented
-- Path: start at the middle of your edge → anticlockwise round the outer ring (24) →
-  clockwise round the middle ring (16) → anticlockwise round the inner ring (8) → centre.
-- Safe squares (✕): the four start squares and the centre. No cutting there.
-- Option (on by default): you must cut once before your coins can go into the middle ring; until then they loop the outer ring.
+- Path (as in the 7×7 Ashta-Kashte diagram): start at the middle of your edge → anticlockwise
+  round the outer ring (24) → into the 5×5 square at its corner, clockwise (16) → into the
+  3×3 square, clockwise (8) → centre.
+- Safe squares (✕): the four start squares, the four corners of the 5×5 square, and the centre.
+- A side can't enter the 5×5 square until it has cut someone: its coins choke at any square
+  up to the one before the entry corner. If there's nothing left for it to cut (no opponent
+  coins in a yard or on the outer ring), it's let in without a cut.
 - Rolls of 1, 5, 6, 12 roll again; 2, 3, 4 end the rolling. Then each roll is used by one coin.
-- Nothing moves until you've used a 1 to bring out your first coin. After that, while coins are waiting, every 1 and 5 must bring one out.
-- Landing on opponents on a non-safe square sends them all back. Cutting earns one extra turn (kuththaattam), however many you cut.
-- Coins must land exactly on the centre. Rolls that can't be used are lost and the turn ends.
+- Nothing moves until you've used a 1 to bring out your first coin. Until a side's first 1, any rolls before it in the chain are thrown away (5/6/12 still roll again); the 1 and everything after it are kept. After that, while coins are waiting, every 1 and 5 must bring one out.
+- Landing on opponents on a non-safe square sends them all back. Cutting earns one extra turn (குத்தாட்டம், kuththaattam), however many you cut — at most one per turn, so a cut during the extra turn earns nothing more.
+- Every roll in a turn must be used. Coins must land exactly on the centre; if the rolls can't all be used (e.g. a 12 that would overshoot), the whole turn is skipped and nothing moves. Moves that would leave a roll stranded aren't offered. Since a 1, 5, 6 or 12 always forces another roll (and a chain always ends on a 2, 3 or 4), you can never finish on a chain roll — a coin 6 away can't finish with a 6; rolling stops the moment the chain can no longer fit — that includes a side that hasn't cut, whose coins can't go past the 5×5 entry (unless one of this turn's moves could cut someone and open it).
 
 ## Develop
 ```
 npm test                       # rules tests
 python3 -m http.server 8765    # then open http://localhost:8765
 ```
+
+## Deploy (Render)
+`render.yaml` describes a free Render static site. In Render: **New → Blueprint**, pick this
+repository, and apply. Every push to the repo's default branch redeploys (the rules tests run first; a failing
+test stops the deploy). Share the `*.onrender.com` link — rooms work across countries.

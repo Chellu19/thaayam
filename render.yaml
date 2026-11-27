@@ -1,0 +1,11 @@
+# Render Blueprint: serves the game as a free static site.
+services:
+  - type: web
+    name: thaayam
+    runtime: static
+    buildCommand: npm test
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache

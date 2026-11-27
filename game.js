@@ -8,9 +8,11 @@ export const PATH_LEN = 49;          // path indices 0..48
 export const HOME = 48;              // centre square = finished
 export const YARD = -1;              // not yet on the board
 export const OUTER_LEN = 24;
+export const MIN_COINS = 6;
+export const MAX_COINS = 12;
 export const CHAIN_VALUES = [1, 5, 6, 12]; // these give another roll
 export const ROLL_VALUES = [1, 2, 3, 4, 5, 6, 12];
-export const COLORS = ['#d23b3b', '#2f7ad8', '#e8b021', '#2e9e5b'];
+export const COLORS = ['#d8322f', '#2f6fe0', '#ffd21a', '#21a35a'];
 export const COLOR_NAMES = ['Red', 'Blue', 'Yellow', 'Green'];
 
 // Seat 0 = bottom, 1 = right, 2 = top, 3 = left (anticlockwise turn order).
@@ -22,14 +24,13 @@ function basePath() {
   for (let c = 5; c >= 0; c--) p.push([0, c]);
   for (let r = 1; r <= 6; r++) p.push([r, 0]);
   for (let c = 1; c <= 2; c++) p.push([6, c]);
-  // middle ring, clockwise from (5,2)
-  for (let c = 2; c >= 1; c--) p.push([5, c]);
-  for (let r = 4; r >= 1; r--) p.push([r, 1]);
+  // middle (5x5) ring: enter at its corner (5,1), go clockwise
+  for (let r = 5; r >= 1; r--) p.push([r, 1]);
   for (let c = 2; c <= 5; c++) p.push([1, c]);
   for (let r = 2; r <= 5; r++) p.push([r, 5]);
-  p.push([5, 4], [5, 3]);
-  // inner ring, anticlockwise from (4,3)
-  p.push([4, 3], [4, 4], [3, 4], [2, 4], [2, 3], [2, 2], [3, 2], [4, 2]);
+  for (let c = 4; c >= 2; c--) p.push([5, c]);
+  // inner (3x3) ring: enter at (4,2), clockwise, then the centre
+  p.push([4, 2], [3, 2], [2, 2], [2, 3], [2, 4], [3, 4], [4, 4], [4, 3]);
   p.push([3, 3]);
   return p;
 }
@@ -43,7 +44,8 @@ export const PATHS = [0, 1, 2, 3].map(seat => {
 export const key = ([r, c]) => r * SIZE + c;
 export const START_SQUARES = PATHS.map(p => key(p[0]));
 export const CENTER = key([3, 3]);
-export const SAFE = new Set([...START_SQUARES, CENTER]);
+export const ENTRY_SQUARES = PATHS.map(p => key(p[OUTER_LEN])); // corners of the 5x5 ring
+export const SAFE = new Set([...START_SQUARES, ...ENTRY_SQUARES, CENTER]);
 
 export function squareOf(seat, pos) {
   return pos >= 0 ? key(PATHS[seat][pos]) : null;
@@ -57,13 +59,14 @@ export function seatsFor(n) {
 }
 
 export function defaultSettings() {
-  return { numPlayers: 4, coins: 4, cutToEnterInner: true, anyoneCanMove: false };
+  return { numPlayers: 4, coins: 6, anyoneCanMove: false, dice: 'shells' };
 }
 
 export function newGame(settings, names = []) {
   const s = { ...defaultSettings(), ...settings };
   s.numPlayers = clamp(s.numPlayers | 0, 1, 4);
-  s.coins = clamp(s.coins | 0, 1, 6);
+  s.coins = clamp(s.coins | 0, MIN_COINS, MAX_COINS);
+  if (!DICE[s.dice]) s.dice = 'shells';
   const players = seatsFor(s.numPlayers).map((seat, i) => ({
     seat,
     name: names[i] || COLOR_NAMES[seat],
@@ -85,7 +88,7 @@ export function newGame(settings, names = []) {
 }
 
 function freshTurn(player, bonus = false) {
-  return { player, stage: 'rolling', rolls: [], cutThisTurn: false, isBonus: bonus };
+  return { player, stage: 'rolling', rolls: [], discarded: [], cutThisTurn: false, isBonus: bonus };
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -94,18 +97,93 @@ const clone = o => JSON.parse(JSON.stringify(o));
 export function destination(state, pIdx, pos, v) {
   const pl = state.players[pIdx];
   if (pos < 0 || pos >= HOME) return null;
-  if (state.settings.cutToEnterInner && !pl.hasCut && pos < OUTER_LEN) {
-    return (pos + v) % OUTER_LEN; // keep circling the outer ring until you cut
-  }
   const d = pos + v;
+  // No cut yet: the coin chokes on the outer ring — it can't pass into the 5x5 square.
+  if (pos < OUTER_LEN && d >= OUTER_LEN && !mayEnter(state, pIdx)) return null;
   return d <= HOME ? d : null;     // must land exactly on the centre
 }
 
-// All legal moves for the current player with the remaining rolls.
+// A side may go into the 5x5 square once it has cut someone — or, if nothing is
+// left for it to cut (no opponent coins waiting in a yard or on the outer ring),
+// it is let in without a cut.
+export function mayEnter(state, pIdx) {
+  const pl = state.players[pIdx];
+  if (pl.hasCut) return true;
+  return !cuttableLeft(state, pIdx);
+}
+export function cuttableLeft(state, pIdx) {
+  return state.players.some((q, qi) => qi !== pIdx && !q.finishedRank &&
+    q.coins.some(p => p === YARD || (p >= 0 && p < OUTER_LEN)));
+}
+
+// Every roll in a turn must be used. A move is allowed only if, after it, the
+// remaining rolls can still all be used; if they can't all be used from the
+// start, the whole turn is skipped and nothing moves.
+const movesCache = new WeakMap();
 export function legalMoves(state) {
+  // apply() mutates its working copy, so the cache is checked against what matters.
+  const sig = JSON.stringify([state.phase, state.turn, state.players.map(p => [p.coins, p.hasCut, p.unlocked, p.finishedRank])]);
+  const hit = movesCache.get(state);
+  if (hit && hit.sig === sig) return hit.out;
+  const memo = new Map();
+  const out = rawMoves(state).filter(m => canUseAll(simMove(state, m), memo));
+  movesCache.set(state, { sig, out });
+  return out;
+}
+
+export function canUseAll(state, memo = new Map()) {
+  const rolls = state.turn.rolls;
+  if (!rolls.length) return true;
+  const k = JSON.stringify([state.players.map(p => [[...p.coins].sort((a, b) => a - b), p.hasCut, p.unlocked, p.finishedRank]), [...rolls].sort((a, b) => a - b)]);
+  if (memo.has(k)) return memo.get(k);
+  let ok = false;
+  for (const m of rawMoves(state)) if (canUseAll(simMove(state, m), memo)) { ok = true; break; }
+  memo.set(k, ok);
+  return ok;
+}
+
+// True when the rolls so far can't all be used however the chain carries on.
+// A 1/5/6/12 always forces another roll and every chain ends on a 2, 3 or 4, so at
+// least one more roll is coming (you can't finish on a 6 even 6 away). The check uses
+// the real board: a side that hasn't cut stays choked before the 5x5 entry unless one
+// of its own moves this turn could cut someone. Skipped while coins wait in the yard,
+// since a later 1 or 5 could bring one out to take the extra rolls.
+const ENDINGS = [[2], [3], [4], ...CHAIN_VALUES.flatMap(c => [[c, 2], [c, 3], [c, 4]])];
+export function overshot(state) {
+  const pl = state.players[state.turn.player];
+  if (!pl.unlocked || pl.coins.some(p => p === YARD)) return false;
+  const base = {
+    phase: 'playing', settings: state.settings, lastEvent: null,
+    players: state.players.map(p => ({ ...p, coins: [...p.coins] })),
+  };
+  const memo = new Map();
+  return !ENDINGS.some(more => canUseAll({ ...base, turn: { ...state.turn, rolls: [...state.turn.rolls, ...more], stage: 'moving' } }, memo));
+}
+
+// Play a move on a scratch copy (no log), for looking ahead.
+function simMove(state, m) {
+  const s = {
+    phase: state.phase, settings: state.settings, lastEvent: null,
+    players: state.players.map(p => ({ ...p, coins: [...p.coins] })),
+    turn: { ...state.turn, rolls: [...state.turn.rolls] },
+  };
+  const pl = s.players[s.turn.player];
+  s.turn.rolls.splice(m.roll, 1);
+  if (m.kind === 'spawn') { pl.coins[m.coin] = 0; pl.unlocked = true; }
+  else {
+    pl.coins[m.coin] = m.to;
+    doCuts(s, s.turn.player, m.to, () => {});
+    if (pl.coins.every(x => x === HOME)) pl.finishedRank = 99;
+  }
+  return s;
+}
+
+// Moves for the remaining rolls, ignoring the use-every-roll rule.
+function rawMoves(state) {
   if (state.phase !== 'playing' || state.turn.stage !== 'moving') return [];
   const pIdx = state.turn.player;
   const pl = state.players[pIdx];
+  if (pl.finishedRank) return [];
   const yard = pl.coins.map((p, i) => (p === YARD ? i : -1)).filter(i => i >= 0);
   const out = [];
   const seen = new Set();
@@ -129,17 +207,31 @@ export function legalMoves(state) {
   return out;
 }
 
-export function rollShells(rng = Math.random) {
-  // Six cowrie shells: number facing up, all down = 12.
-  const up = Array.from({ length: 6 }, () => rng() < 0.5);
-  const n = up.filter(Boolean).length;
-  return { value: n === 0 ? 12 : n, shells: up };
+// Two ways to throw, chosen at setup. Both give 1–6 or 12.
+//  shells: six cowries, each lands face up or down 50/50; count the face-up ones, none up = 12
+//          (so 12 and 6 are each 1/64, 1 and 5 are 6/64, 3 is 20/64).
+//  kattai: two long four-sided dice with faces 0,1,2,3; add them, 0+0 = 12
+//          (12 and 6 are 1/16, 1 and 5 are 2/16, 3 is 4/16).
+export const DICE = {
+  shells: { label: 'Cowrie shells', roll: rng => Array.from({ length: 6 }, () => rng() < 0.5),
+    valid: f => Array.isArray(f) && f.length === 6 && f.every(x => typeof x === 'boolean'),
+    value: f => f.filter(Boolean).length || 12 },
+  kattai: { label: 'Two dice (0–3)', roll: rng => [0, 0].map(() => Math.floor(rng() * 4)),
+    valid: f => Array.isArray(f) && f.length === 2 && f.every(x => Number.isInteger(x) && x >= 0 && x <= 3),
+    value: f => f[0] + f[1] || 12 },
+};
+export function throwDice(kind = 'shells', rng = Math.random) {
+  const d = DICE[kind] || DICE.shells;
+  const faces = d.roll(rng);
+  return { value: d.value(faces), faces };
 }
+export const rollShells = rng => { const r = throwDice('shells', rng); return { value: r.value, shells: r.faces }; };
 
 // Apply an action and return the new state. Throws on illegal actions.
 export function apply(prev, action) {
   const state = clone(prev);
   state.seq = (state.seq || 0) + 1;
+  state.lastEvent = null;           // what just happened, for animations on every screen
   const t = state.turn;
   const pl = state.players[t.player];
   const log = m => { state.log.push(m); if (state.log.length > 80) state.log.shift(); };
@@ -149,10 +241,26 @@ export function apply(prev, action) {
       if (state.phase !== 'playing' || t.stage !== 'rolling') throw new Error('Not time to roll');
       const v = action.value;
       if (!ROLL_VALUES.includes(v)) throw new Error('Bad roll');
-      t.rolls.push(v);
+      const d = DICE[state.settings.dice] || DICE.shells;
+      const f = action.faces ?? action.shells;
+      const faces = d.valid(f) && d.value(f) === v ? f : null; // typed-in rolls have no faces
+      state.lastEvent = { type: 'roll', player: t.player, value: v, faces };
+      t.faces = faces;
+      // Before a side's first 1, rolls are thrown away (they still chain on 1/5/6/12).
+      if (!pl.unlocked && !t.rolls.includes(1) && v !== 1) (t.discarded ||= []).push(v);
+      else t.rolls.push(v);
+      // Short-circuit: once the rolls so far can never all be used (an overshoot), stop rolling.
+      if (CHAIN_VALUES.includes(v) && t.rolls.length && overshot(state)) {
+        log(`${pl.name} rolled ${t.rolls.join(' + ')} — overshoots, turn skipped, nothing moves`);
+        t.rolls = [];
+        t.stage = 'moving';
+        settle(state, log, true);
+        return state;
+      }
       if (!CHAIN_VALUES.includes(v)) {
         t.stage = 'moving';
-        log(`${pl.name} rolled ${t.rolls.join(' + ')}`);
+        const lost = t.discarded?.length ? ` (lost before the 1: ${t.discarded.join(', ')})` : '';
+        log(`${pl.name} rolled ${t.rolls.join(' + ') || 'nothing usable'}${lost}`);
         settle(state, log);
       }
       return state;
@@ -163,6 +271,7 @@ export function apply(prev, action) {
         || moves.find(x => x.value === t.rolls[action.roll] && x.coin === action.coin);
       if (!m) throw new Error('Illegal move');
       t.rolls.splice(m.roll, 1);
+      state.lastEvent = { type: 'move', player: t.player, coin: m.coin, kind: m.kind, cut: 0, victims: [] };
       if (m.kind === 'spawn') {
         pl.coins[m.coin] = 0;
         if (!pl.unlocked) { pl.unlocked = true; log(`${pl.name} is in! First coin out with a 1.`); }
@@ -231,12 +340,17 @@ function doCuts(state, pIdx, pos, log) {
   state.players.forEach((q, qi) => {
     if (qi === pIdx) return;
     q.coins.forEach((qp, ci) => {
-      if (qp >= 0 && qp < HOME && squareOf(q.seat, qp) === sq) { q.coins[ci] = YARD; cut++; }
+      if (qp >= 0 && qp < HOME && squareOf(q.seat, qp) === sq) {
+        q.coins[ci] = YARD; cut++;
+        if (state.lastEvent && !state.lastEvent.victims.includes(qi)) state.lastEvent.victims.push(qi);
+      }
     });
   });
   if (cut) {
     const me = state.players[pIdx];
     me.hasCut = true;
+    // Only the first cut of an ordinary turn earns (and announces) the குத்தாட்டம்.
+    if (state.lastEvent) { state.lastEvent.cut = cut; state.lastEvent.bonus = !state.turn.isBonus && !state.turn.cutThisTurn; }
     state.turn.cutThisTurn = true;
     log(`✂️ ${me.name} cut ${cut} coin${cut > 1 ? 's' : ''}!`);
   }
@@ -256,10 +370,11 @@ function settle(state, log, forced = false) {
   }
   const me = state.players[t.player];
   if (!forced && t.rolls.length && legalMoves(state).length && !me.finishedRank) return;
-  if (t.rolls.length && !forced) log(`${me.name} can't use ${t.rolls.join(', ')} — turn over`);
-  if (t.cutThisTurn && !me.finishedRank) {
+  if (t.rolls.length && !forced) log(`${me.name} can't use all of ${t.rolls.join(' + ')} — turn skipped, nothing moves`);
+  // At most one kuththaattam per turn: a cut made during the extra turn earns nothing more.
+  if (t.cutThisTurn && !t.isBonus && !me.finishedRank) {
     state.turn = freshTurn(t.player, true);
-    log(`Kuththaattam! ${me.name} gets one extra turn.`);
+    log(`குத்தாட்டம்! ${me.name} gets one extra turn.`);
     return;
   }
   let n = t.player;

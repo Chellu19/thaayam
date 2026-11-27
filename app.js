@@ -1,4 +1,5 @@
 import * as G from './game.js';
+import * as S from './sound.js';
 
 // ---------- identity & helpers ----------
 const LS = window.localStorage;
@@ -26,40 +27,41 @@ const h = (tag, attrs = {}, ...kids) => {
 
 // ---------- room state ----------
 // Every device keeps a full copy; the host's copy is the authority.
-let room = { code: null, game: null, claims: {}, people: {}, history: [] };
+let room = { code: null, game: null, claims: {}, people: {}, history: [] };   // what this screen shows
+let host = { game: null, claims: {}, people: {}, history: [] };               // the authority (host / local only)
 let mode = null;               // 'local' | 'host' | 'guest'
 let net = { peer: null, conns: new Map(), hostConn: null, status: 'offline', lostAt: 0 };
 let ui = { selRoll: null, edit: false, editSel: null, shells: null, rolling: false, toast: '', setup: G.defaultSettings(), names: ['', '', '', ''] };
 
 const saveHost = () => {
-  if (mode === 'local') LS.setItem('thaayam-local', JSON.stringify({ game: room.game, history: room.history.slice(-30) }));
-  if (mode === 'host') LS.setItem('thaayam-room-' + room.code, JSON.stringify({ game: room.game, claims: room.claims, history: room.history.slice(-30) }));
+  if (mode === 'local') LS.setItem('thaayam-local', JSON.stringify({ game: host.game, history: host.history.slice(-30) }));
+  if (mode === 'host') LS.setItem('thaayam-room-' + room.code, JSON.stringify({ game: host.game, claims: host.claims, history: host.history.slice(-30) }));
 };
 
 // ---------- authority: apply a request ----------
 function handle(msg, from) {
-  const g = room.game;
+  const g = host.game;
   try {
-    if (msg.type === 'hello') { room.people[from] = { name: String(msg.name || 'Guest').slice(0, 20) }; }
+    if (msg.type === 'hello') { host.people[from] = { name: String(msg.name || 'Guest').slice(0, 20) }; }
     else if (msg.type === 'newGame') {
-      if (g) room.history.push(g);
-      room.game = G.newGame(msg.settings, msg.names);
-      room.claims = {};
+      if (g) host.history.push(g);
+      host.game = G.newGame(msg.settings, msg.names);
+      host.claims = {};
     } else if (msg.type === 'claim') {
       const k = String(msg.player);
-      if (msg.release) { if (room.claims[k] === from || !room.people[room.claims[k]]) delete room.claims[k]; }
-      else if (!room.claims[k] || !room.people[room.claims[k]] || room.claims[k] === from) room.claims[k] = from;
+      if (msg.release) { if (host.claims[k] === from || !host.people[host.claims[k]]) delete host.claims[k]; }
+      else if (!host.claims[k] || !host.people[host.claims[k]] || host.claims[k] === from) host.claims[k] = from;
       else throw new Error('Someone else has that colour');
     } else if (msg.type === 'undo') {
-      if (!room.history.length) throw new Error('Nothing to undo');
-      room.game = room.history.pop();
+      if (!host.history.length) throw new Error('Nothing to undo');
+      host.game = host.history.pop();
     } else if (msg.type === 'act') {
       if (!g) throw new Error('No game yet');
       const a = msg.action;
       if (['roll', 'move', 'endTurn'].includes(a.type) && !mayPlay(g, from)) throw new Error("It's not your colour's turn");
       const next = G.apply(g, a);
-      room.history.push(g); if (room.history.length > 60) room.history.shift();
-      room.game = next;
+      host.history.push(g); if (host.history.length > 60) host.history.shift();
+      host.game = next;
     }
   } catch (e) {
     return reply(from, e.message);
@@ -70,12 +72,12 @@ function handle(msg, from) {
 
 function mayPlay(g, who) {
   if (g.settings.anyoneCanMove) return true;
-  const owner = room.claims[String(g.turn.player)];
-  return !owner || owner === who || !room.people[owner];
+  const owner = host.claims[String(g.turn.player)];
+  return !owner || owner === who || !host.people[owner];
 }
 
 function snapshot() {
-  return { type: 'sync', code: room.code, game: room.game, claims: room.claims, people: room.people, canUndo: room.history.length > 0 };
+  return { type: 'sync', code: room.code, game: host.game, claims: host.claims, people: host.people, canUndo: host.history.length > 0 };
 }
 function broadcast() {
   const snap = snapshot();
@@ -99,15 +101,241 @@ const act = action => send({ type: 'act', action });
 
 // Incoming snapshot (from host, or our own broadcast)
 function receive(snap) {
+  const prev = room.game;
+  const next = snap.game;
+  const fresh = prev && next && next.seq > prev.seq && prev.players.length === next.players.length;
+  // A shell throw: everyone watches the shells tumble before the result shows.
+  if (fresh && next.lastEvent?.type === 'roll' && next.lastEvent.faces && !fx.reduced && !document.hidden) {
+    fx.pending = snap;
+    if (!fx.shaking) shake(() => { const s = fx.pending; fx.pending = null; apply(s, prev); });
+    return;
+  }
+  if (fx.shaking) { fx.pending = snap; return; }
+  apply(snap, prev);
+}
+
+function apply(snap, prev) {
   room.code = snap.code; room.game = snap.game; room.claims = snap.claims; room.people = snap.people; room.canUndo = snap.canUndo;
   if (mode === 'guest' && room.code) LS.setItem('thaayam-mirror-' + room.code, JSON.stringify({ game: room.game, claims: room.claims }));
   const g = room.game;
+  if (g?.lastEvent?.type === 'roll') ui.rolling = false;
+  if (g) S.preload(g.settings.dice || 'shells');
+  if (g) g.players.forEach(p => { p.color = G.COLORS[p.seat]; }); // games saved before a colour tweak
   if (g && g.turn.stage === 'moving') {
     const moves = G.legalMoves(g);
     if (ui.selRoll == null || g.turn.rolls[ui.selRoll] === undefined || !moves.some(m => m.value === g.turn.rolls[ui.selRoll]))
       ui.selRoll = moves.length ? moves[0].roll : null;
   } else ui.selRoll = null;
+  const anims = prev && g && g.seq > prev.seq ? planMoves(prev, g) : [];
+  // Chime when a new turn starts for a colour this person has taken (works in background tabs too).
+  if (prev && g && g.seq > prev.seq && mode !== 'local' && g.phase === 'playing' && room.claims[String(g.turn.player)] === myId) {
+    const t = g.turn, pt = prev.turn;
+    const started = t.stage === 'rolling' && !t.rolls.length && !(t.discarded || []).length;
+    const changed = pt.player !== t.player || pt.stage !== 'rolling' || pt.rolls.length || (pt.discarded || []).length;
+    if (started && changed) setTimeout(S.chime, anims.length ? 700 : 0);
+  }
   render();
+  if (anims.length) runMoves(anims, g);
+}
+
+// ---------- effects: shells, sliding coins, cuts ----------
+const fx = {
+  hidden: new Map(),       // "s<sq>:<player>" / "y<player>" -> coins still in flight
+  shaking: false, shakeFaces: null, pending: null, gen: 0,
+  reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+};
+const fxLayer = document.body.appendChild(h('div', { class: 'fx' }));
+
+function shake(done) {
+  fx.shaking = true;
+  const kind = room.game?.settings.dice || 'shells';
+  S.rattle(9 * 75, kind);
+  let n = 0;
+  const tick = () => {
+    fx.shakeFaces = G.throwDice(room.game?.settings.dice).faces;
+    render();
+    if (++n < 9) setTimeout(tick, 75);
+    else { fx.shaking = false; fx.shakeFaces = null; S.land(kind); done(); }
+  };
+  tick();
+}
+
+const STEP_MS = 150;
+function planMoves(prev, next) {
+  if (fx.reduced || document.hidden) return []; // background tabs freeze animations
+  const ev = next.lastEvent;
+  const out = [];
+  next.players.forEach((p, pi) => {
+    const a0 = prev.players[pi]?.coins, a1 = p.coins;
+    if (!a0 || a0.length !== a1.length) return;
+    a1.forEach((b, ci) => {
+      const a = a0[ci];
+      if (a === b) return;
+      let pts;
+      if (a >= 0 && b > a && ev?.type === 'move' && ev.player === pi) {
+        pts = []; for (let k = a; k <= b; k++) pts.push({ sq: G.squareOf(p.seat, k) });
+      } else pts = [a >= 0 ? { sq: G.squareOf(p.seat, a) } : { yard: pi }, b >= 0 ? { sq: G.squareOf(p.seat, b) } : { yard: pi }];
+      out.push({ pi, color: p.color, pts, to: b >= 0 ? `s${G.squareOf(p.seat, b)}:${pi}` : 'y' + pi, victim: b === G.YARD && ev?.cut > 0 && ev.victims.includes(pi) });
+    });
+  });
+  return out.length > 14 ? [] : out;
+}
+
+function centerOf(pt) {
+  const el = pt.sq != null ? document.querySelector(`.sq[data-sq="${pt.sq}"]`) : document.querySelector(`.yard[data-yard="${pt.yard}"] .ycoins`);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function runMoves(anims, g) {
+  const gen = ++fx.gen;
+  fxLayer.querySelectorAll('.ghost').forEach(el => el.remove()); // drop any older flights
+  fx.hidden.clear();
+  const cell = document.querySelector('.sq')?.getBoundingClientRect();
+  if (!cell) return;
+  const size = cell.width * .74;
+  const movers = anims.filter(a => !a.victim);
+  const cutting = g.lastEvent?.type === 'move' && g.lastEvent.cut > 0;
+  const moverMs = Math.max(0, ...movers.map(a => (a.pts.length - 1) * STEP_MS));
+  let end = 0;
+  for (const a of anims) fx.hidden.set(a.to, (fx.hidden.get(a.to) || 0) + 1);
+  render();
+  for (const a of anims) {
+    const pts = a.pts.map(centerOf);
+    if (pts.some(p => !p)) continue;
+    const ghost = h('div', { class: 'coin ghost', style: `--c:${a.color};width:${size}px;height:${size}px` }, piece());
+    fxLayer.append(ghost);
+    const at = (p, s = 1) => `translate(${p.x - size / 2}px, ${p.y - size / 2}px) scale(${s})`;
+    let frames, duration, delay = 0;
+    if (a.victim) {
+      // Stands on its square until the cutter lands, gets slashed in two, then a fresh
+      // coin streaks back to its yard.
+      const [p0, p1] = pts;
+      ghost.style.transform = at(p0);
+      setTimeout(() => ghost.remove(), moverMs);
+      const back = h('div', { class: 'coin ghost', style: `--c:${a.color};width:${size}px;height:${size}px` }, piece());
+      fxLayer.append(back);
+      const mid = { x: (p0.x + p1.x) / 2, y: Math.min(p0.y, p1.y) - 80 };
+      frames = [{ transform: at(p0, .3), opacity: 0 }, { transform: at(p0, .8), opacity: .9, offset: .12 },
+        { transform: at(mid, 1.2) + ' rotate(200deg)', opacity: 1, offset: .5 }, { transform: at(p1, .8) + ' rotate(360deg)', opacity: 1 }];
+      duration = 600; delay = moverMs + CUT_MS;
+      end = Math.max(end, delay + duration);
+      back.animate(frames, { duration, delay, easing: 'ease-in-out', fill: 'both' }).onfinish = () => {
+        back.remove();
+        if (gen !== fx.gen) return;
+        fx.hidden.set(a.to, Math.max(0, (fx.hidden.get(a.to) || 1) - 1));
+        render();
+      };
+      continue;
+    } else if (pts.length > 2) {              // walk square by square with a little hop
+      frames = [];
+      pts.forEach((p, i) => {
+        if (i) { const q = pts[i - 1]; frames.push({ transform: at({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, 1.18) }); }
+        frames.push({ transform: at(p) });
+      });
+      duration = (pts.length - 1) * STEP_MS;
+      if (cutting) {                          // lunge onto the victim
+        const last = pts[pts.length - 1];
+        frames.push({ transform: at(last, 1.4) + ' rotate(-25deg)' }, { transform: at(last) });
+        duration += 240;
+      }
+      for (let i = 1; i < pts.length; i++) S.tap(i * STEP_MS, i === pts.length - 1);
+    } else {                                  // straight glide (bring out, edits, undo)
+      frames = [{ transform: at(pts[0]) }, { transform: at(pts[1], 1.15), offset: .5 }, { transform: at(pts[1]) }];
+      duration = 380;
+      S.tap(330, true);
+    }
+    end = Math.max(end, delay + duration);
+    const anim = ghost.animate(frames, { duration, delay, easing: 'ease-in-out', fill: 'both' });
+    anim.onfinish = () => {
+      ghost.remove();
+      if (gen !== fx.gen) return;
+      fx.hidden.set(a.to, Math.max(0, (fx.hidden.get(a.to) || 1) - 1));
+      render();
+    };
+  }
+  const ev = g.lastEvent;
+  if (ev?.type === 'move' && ev.cut > 0) {
+    const victims = anims.filter(a => a.victim);
+    const spot = victims.length ? centerOf(victims[0].pts[0]) : null;
+    setTimeout(() => { if (spot) slashFx(spot, size, victims.map(v => v.color)); }, moverMs + 60);
+    setTimeout(() => cutMoment(g, ev), moverMs + CUT_MS - 120);
+  }
+  if (ev?.type === 'move' && g.players[ev.player].coins[ev.coin] === G.HOME) setTimeout(S.home, moverMs + 60);
+  setTimeout(() => { if (gen === fx.gen) { fx.hidden.clear(); fxLayer.querySelectorAll('.ghost').forEach(el => el.remove()); render(); } }, end + 60);
+}
+
+const CUT_MS = 650; // time for the slash before the cut coin goes home
+
+// The cut, wizard-duel style: a blade flashes across, the coin splits in two and
+// splatters red across the floor; the stain fades after a moment.
+function slashFx(p, size, colors) {
+  S.slash();
+  const span = size * 2.6;
+  const blade = svgEl('svg', { viewBox: '0 0 100 100', class: 'slash', style: `left:${p.x - span / 2}px;top:${p.y - span / 2}px;width:${span}px;height:${span}px` });
+  blade.innerHTML = '<path d="M88 10 Q 55 42 12 90" pathLength="100" />';
+  fxLayer.append(blade);
+  const path = blade.firstChild;
+  path.animate([{ strokeDashoffset: 100, opacity: 1 }, { strokeDashoffset: 0, opacity: 1, offset: .45 }, { strokeDashoffset: 0, opacity: 0 }], { duration: 380, easing: 'ease-out', fill: 'both' })
+    .onfinish = () => blade.remove();
+
+  // the two halves fall apart along the cut
+  colors.forEach((c, k) => {
+    [['polygon(0 0, 100% 0, 0 100%)', -1], ['polygon(100% 0, 100% 100%, 0 100%)', 1]].forEach(([clip, dir]) => {
+      const half = h('div', { class: 'coin ghost half', style: `--c:${c};width:${size}px;height:${size}px;clip-path:${clip}` }, piece());
+      fxLayer.append(half);
+      const at = (dx, dy, r = 0) => `translate(${p.x - size / 2 + dx + k * 6}px, ${p.y - size / 2 + dy}px) rotate(${r}deg)`;
+      half.animate([{ transform: at(0, 0), opacity: 1 }, { transform: at(dir * size * .35, -dir * size * .25, dir * 25), opacity: 1, offset: .35 },
+        { transform: at(dir * size * .6, size * .7, dir * 70), opacity: 0 }], { duration: 650, delay: 90, easing: 'cubic-bezier(.2,.7,.4,1)', fill: 'both' })
+        .onfinish = () => half.remove();
+    });
+  });
+
+  // blood: a splat on the floor and droplets thrown out with a bit of gravity
+  const stain = svgEl('svg', { viewBox: '-50 -50 100 100', class: 'stain', style: `left:${p.x - size}px;top:${p.y - size}px;width:${size * 2}px;height:${size * 2}px` });
+  let blobs = '<circle r="17"/>';
+  for (let i = 0; i < 9; i++) {
+    const a = Math.random() * Math.PI * 2, d = 12 + Math.random() * 22, r = 4 + Math.random() * 8;
+    blobs += `<circle cx="${Math.cos(a) * d}" cy="${Math.sin(a) * d}" r="${r}"/>`;
+    blobs += `<path d="M0 0L${Math.cos(a) * (d + r * 1.2)} ${Math.sin(a) * (d + r * 1.2)}" stroke-width="${r * .8}"/>`;
+  }
+  stain.innerHTML = `<g fill="url(#blood)" stroke="#e01b12" stroke-linecap="round">${blobs}</g><ellipse cx="-6" cy="-7" rx="7" ry="4" fill="#fff" opacity=".35"/>`;
+  fxLayer.append(stain);
+  stain.animate([{ transform: 'scale(.2) rotate(0deg)', opacity: 0 }, { transform: 'scale(1.1) rotate(8deg)', opacity: .95, offset: .12 },
+    { transform: 'scale(1) rotate(8deg)', opacity: .9, offset: .7 }, { transform: 'scale(1) rotate(8deg)', opacity: 0 }], { duration: 3200, delay: 120, easing: 'ease-out', fill: 'both' })
+    .onfinish = () => stain.remove();
+  for (let i = 0; i < 24; i++) {
+    const r = 2 + Math.random() * 5;
+    const drop = h('div', { class: 'drop', style: `width:${r * 2}px;height:${r * 2}px;left:${p.x - r}px;top:${p.y - r}px` });
+    fxLayer.append(drop);
+    const ang = -Math.PI * (0.05 + Math.random() * 0.9) + (Math.random() < .25 ? Math.PI : 0);
+    const v = size * (.6 + Math.random() * 1.6);
+    const dx = Math.cos(ang) * v, dy = Math.sin(ang) * v;
+    drop.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${dx * .6}px, ${dy * .6 - 10}px) scale(1.1)`, offset: .35 },
+      { transform: `translate(${dx}px, ${dy * .4 + size * .9}px) scale(.8, .5)`, offset: .6 },
+      { transform: `translate(${dx}px, ${dy * .4 + size * .9}px) scale(.8, .5)`, opacity: .85, offset: .85 },
+      { transform: `translate(${dx}px, ${dy * .4 + size * .9}px) scale(.8, .5)`, opacity: 0 }], { duration: 2400, delay: 100 + Math.random() * 60, easing: 'ease-out', fill: 'both' })
+      .onfinish = () => drop.remove();
+  }
+}
+
+function cutMoment(g, ev) {
+  S.cut();
+  const wrap = document.querySelector('.frame');
+  wrap?.animate([{ transform: 'none' }, { transform: 'translate(-7px, 2px) rotate(-.6deg)' }, { transform: 'translate(6px, -3px) rotate(.5deg)' },
+    { transform: 'translate(-4px, 1px)' }, { transform: 'translate(2px, 0)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+  // The banner is for the குத்தாட்டம் itself: once per turn. Later cuts just slash.
+  if (!ev.bonus) return;
+  const who = g.players[ev.player];
+  const names = ev.victims.map(i => g.players[i].name).join(' & ');
+  const banner = h('div', { class: 'cut-banner', style: `--c:${who.color}` },
+    h('div', { class: 'cb-title' }, 'குத்தாட்டம்!'),
+    h('div', { class: 'cb-sub' }, `${who.name} cut ${names}${ev.cut > 1 ? ` ×${ev.cut}` : ''} — one more turn`));
+  fxLayer.append(banner);
+  banner.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(.6) rotate(-4deg)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1.06) rotate(-2deg)', offset: .18 },
+    { opacity: 1, transform: 'translate(-50%, -50%) scale(1) rotate(-2deg)', offset: .8 }, { opacity: 0, transform: 'translate(-50%, -50%) scale(1.04) rotate(-2deg)' }], { duration: 2200, easing: 'ease-out', fill: 'both' })
+    .onfinish = () => banner.remove();
 }
 
 // ---------- networking (PeerJS / WebRTC, no server of our own) ----------
@@ -116,8 +344,8 @@ const PEER_OPTS = { debug: 1 };
 function startHost(code, restore) {
   mode = 'host';
   room.code = code;
-  if (restore) Object.assign(room, restore);
-  room.people[myId] = { name: myName || 'Host' };
+  if (restore) Object.assign(host, restore);
+  host.people[myId] = { name: myName || 'Host' };
   SS.setItem('thaayam-hosting', code);
   history.replaceState(null, '', '?room=' + code);
   saveHost();
@@ -143,13 +371,13 @@ function openHostPeer() {
       const id = conn.metadata?.id || conn.peer;
       const old = net.conns.get(id); if (old && old !== conn) old.close();
       net.conns.set(id, conn);
-      room.people[id] = { name: String(conn.metadata?.name || 'Guest').slice(0, 20) };
+      host.people[id] = { name: String(conn.metadata?.name || 'Guest').slice(0, 20) };
       broadcast();
     });
     conn.on('data', msg => handle(msg, conn.metadata?.id || conn.peer));
     conn.on('close', () => {
       const id = conn.metadata?.id || conn.peer;
-      if (net.conns.get(id) === conn) { net.conns.delete(id); delete room.people[id]; broadcast(); }
+      if (net.conns.get(id) === conn) { net.conns.delete(id); delete host.people[id]; broadcast(); }
     });
   });
 }
@@ -197,7 +425,7 @@ function takeOver() {
   if (saved?.game && (!keep.game || saved.game.seq >= keep.game.seq)) keep = saved;
   net.peer?.destroy();
   net = { peer: null, conns: new Map(), hostConn: null, status: 'offline', lostAt: 0 };
-  room.people = {};
+  host.people = {};
   startHost(room.code, keep);
 }
 
@@ -208,6 +436,18 @@ function leaveRoom() {
 }
 
 // ---------- UI actions ----------
+// Browser pop-ups (confirm/prompt) can be blocked inside some apps, so risky buttons ask
+// for a second tap instead: the first tap arms it for a few seconds.
+let armTimer;
+function sureButton(key, label, armedLabel, fn, attrs = {}) {
+  const armed = ui.armed === key;
+  return h('button', { ...attrs, class: (attrs.class || '') + (armed ? ' armed' : ''), onclick: () => {
+    clearTimeout(armTimer);
+    if (armed) { ui.armed = null; fn(); render(); return; }
+    ui.armed = key; render();
+    armTimer = setTimeout(() => { ui.armed = null; render(); }, 3500);
+  } }, armed ? armedLabel : label);
+}
 let toastTimer;
 function flash(msg) { ui.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { ui.toast = ''; render(); }, 3200); }
 
@@ -219,18 +459,10 @@ function iControlTurn() {
 }
 
 function rollShells() {
-  if (ui.rolling) return;
-  ui.rolling = true;
-  let ticks = 0;
-  const spin = setInterval(() => {
-    ui.shells = G.rollShells().shells; render();
-    if (++ticks >= 6) {
-      clearInterval(spin);
-      const r = G.rollShells();
-      ui.shells = r.shells; ui.rolling = false;
-      act({ type: 'roll', value: r.value });
-    }
-  }, 70);
+  if (ui.rolling || fx.shaking) return;
+  ui.rolling = true; setTimeout(() => { ui.rolling = false; }, 2500);
+  const r = G.throwDice(room.game.settings.dice);
+  act({ type: 'roll', value: r.value, faces: r.faces });
 }
 
 function clickCoin(pIdx, coin) {
@@ -263,7 +495,7 @@ function inviteLink() { return location.origin + location.pathname + '?room=' + 
 async function copyInvite() {
   const text = inviteLink();
   try { await navigator.clipboard.writeText(text); flash('Invite link copied'); }
-  catch { prompt('Copy this link:', text); }
+  catch { flash('Copy this link: ' + text); }
 }
 
 // ---------- rendering ----------
@@ -282,7 +514,7 @@ function homeScreen() {
   return h('main', { class: 'home' },
     h('div', { class: 'home-card' },
       h('div', { class: 'mark' }, boardMark()),
-      h('h1', {}, 'Thaayam'),
+      h('h1', { lang: 'ta' }, 'தாயம்'),
       h('p', { class: 'sub' }, 'A shared 7×7 board for playing across countries. Everyone sees the same coins, live.'),
       h('label', {}, 'Your name', nameInput),
       h('div', { class: 'row' },
@@ -292,7 +524,7 @@ function homeScreen() {
         h('button', { onclick: () => { const c = codeInput.value.trim().toUpperCase(); if (c.length === 5) startGuest(c); else flash('Room codes are 5 letters'); } }, 'Join')),
       h('button', { class: 'link', onclick: () => {
         mode = 'local'; room.code = null;
-        const saved = LS.getItem('thaayam-local'); if (saved) Object.assign(room, JSON.parse(saved));
+        const saved = LS.getItem('thaayam-local'); if (saved) Object.assign(host, JSON.parse(saved));
         broadcast();
       } }, 'Play on this device only'),
     ));
@@ -301,13 +533,11 @@ function homeScreen() {
 function boardMark() {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 70 70');
-  let inner = '';
-  for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) {
-    const safe = G.SAFE.has(r * 7 + c);
-    inner += `<rect x="${c * 10 + .5}" y="${r * 10 + .5}" width="9" height="9" rx="1.2" fill="${safe ? '#e9cfa1' : '#f6ead2'}"/>`;
-    if (safe) inner += `<path d="M${c * 10 + 2.5} ${r * 10 + 2.5}l5 5M${c * 10 + 7.5} ${r * 10 + 2.5}l-5 5" stroke="#a8442a" stroke-width="1"/>`;
-  }
-  svg.innerHTML = inner;
+  let inner = '<rect width="70" height="70" fill="#8f3a20"/><g stroke="#f7eedc" stroke-width="1" fill="none" opacity=".9">';
+  for (let i = 1; i < 7; i++) inner += `<path d="M${i * 10} 1V69M1 ${i * 10}H69"/>`;
+  inner += '<rect x="1" y="1" width="68" height="68" stroke-width="1.6"/>';
+  for (const sq of G.SAFE) { const c = sq % 7, r = Math.floor(sq / 7); inner += `<path d="M${c * 10 + 2} ${r * 10 + 2}l6 6M${c * 10 + 8} ${r * 10 + 2}l-6 6"/>`; }
+  svg.innerHTML = inner + '</g>';
   return svg;
 }
 
@@ -325,12 +555,14 @@ function statusText() {
 function gameScreen() {
   const g = room.game;
   const top = h('header', { class: 'top' },
-    h('div', { class: 'brand' }, 'Thaayam'),
+    h('div', { class: 'brand', lang: 'ta' }, 'தாயம்'),
     room.code ? h('div', { class: 'room' },
       h('span', { class: 'label' }, 'Room'), h('b', { class: 'codebig' }, room.code),
       h('button', { class: 'small', onclick: copyInvite }, 'Copy invite link')) : null,
     h('div', { class: 'status ' + (net.status === 'online' || mode === 'local' ? 'ok' : 'warn') }, statusText()),
-    h('button', { class: 'small ghost', onclick: () => { if (confirm('Leave this room?')) leaveRoom(); } }, 'Leave'),
+    h('button', { class: 'small sound', title: S.isMuted() ? 'Sound off' : 'Sound on', 'aria-label': S.isMuted() ? 'Turn sound on' : 'Turn sound off',
+      onclick: () => { S.setMuted(!S.isMuted()); render(); if (!S.isMuted()) setTimeout(S.chime, 60); } }, S.isMuted() ? '🔇' : '🔊'),
+    sureButton('leave', 'Leave', 'Tap again to leave', leaveRoom, { class: 'small ghost' }),
   );
   const takeoverBar = mode === 'guest' && net.status === 'waiting-host' && room.game && Date.now() - net.lostAt > 8000
     ? h('div', { class: 'banner' }, 'The host seems to be gone. ',
@@ -359,13 +591,72 @@ function setupPanel() {
     h('div', { class: 'home-card wide' },
       h('h2', {}, 'New game'),
       mode !== 'local' ? h('p', { class: 'sub' }, 'Share the room code ', h('b', {}, room.code), ' or the invite link. Anyone in the room can set up and start.') : null,
-      h('div', { class: 'grid2' }, num('Players / teams', 'numPlayers', 1, 4), num('Coins each', 'coins', 1, 6)),
+      h('div', { class: 'grid2' }, num('Players / teams', 'numPlayers', 1, 4), num('Coins each', 'coins', G.MIN_COINS, G.MAX_COINS)),
       h('div', { class: 'names' }, seats.map((seat, i) => h('label', { class: 'nm' },
         h('i', { class: 'dot', style: `background:${G.COLORS[seat]}` }),
         h('input', { placeholder: G.COLOR_NAMES[seat] + ' team name', value: ui.names[i], maxlength: 20, oninput: e => { ui.names[i] = e.target.value; } })))),
-      check('Must cut once before entering the inner squares', 'cutToEnterInner', 'Until then, coins keep going round the outer ring.'),
+      h('p', { class: 'hint' }, 'Coins can only go into the inner 5×5 square after their side has cut someone. ✕ squares are safe.'),
+      h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'Throw with'),
+        h('div', { class: 'seg' }, Object.entries(G.DICE).map(([k, d]) => h('button', {
+          class: s.dice === k ? 'on' : '', onclick: () => { s.dice = k; render(); },
+        }, d.label)))),
+      h('p', { class: 'hint' }, s.dice === 'kattai'
+        ? 'Two long dice with sides 0, 1, 2, 3, added up; 0 + 0 counts as 12. A 3 is most likely; 6 and 12 each come 1 in 16.'
+        : 'Six cowries, each 50/50; count the ones face up, none up = 12. A 3 is most likely; 6 and 12 each come 1 in 64.'),
       check('Anyone can move for any colour', 'anyoneCanMove', 'Off: once someone picks a colour, only they can roll for it.'),
       h('button', { class: 'primary', onclick: () => send({ type: 'newGame', settings: { ...s }, names: ui.names.slice(0, s.numPlayers) }) }, 'Start game')));
+}
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+// Chalk lines on a red-oxide floor, drawn once per render as an SVG under the squares.
+function chalkBoard(g) {
+  const svg = svgEl('svg', { viewBox: '0 0 700 700', class: 'chalk', 'aria-hidden': 'true' });
+  svg.innerHTML = `
+    <defs>
+      <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="n"/>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2"/>
+        <feComposite in2="n" operator="in" result="grain"/>
+        <feMerge><feMergeNode in="grain"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+      <filter id="floor"><feTurbulence type="fractalNoise" baseFrequency="0.035 0.6" numOctaves="3" seed="3"/>
+        <feColorMatrix values="0 0 0 0 0.25  0 0 0 0 0.08  0 0 0 0 0.03  0 0 0 0.35 0"/></filter>
+    </defs>
+    <rect width="700" height="700" filter="url(#floor)"/>`;
+  const chalk = svgEl('g', { filter: 'url(#chalk)', stroke: 'var(--chalk)', fill: 'none', 'stroke-linecap': 'round' });
+  for (let i = 1; i < 7; i++) {
+    chalk.append(svgEl('line', { x1: i * 100, y1: 6, x2: i * 100, y2: 694, 'stroke-width': 3.2 }));
+    chalk.append(svgEl('line', { x1: 6, y1: i * 100, x2: 694, y2: i * 100, 'stroke-width': 3.2 }));
+  }
+  chalk.append(svgEl('rect', { x: 5, y: 5, width: 690, height: 690, 'stroke-width': 5, rx: 3 }));
+  // safe squares: a big chalk ✕ corner to corner
+  for (const sq of G.SAFE) {
+    if (sq === G.CENTER) continue;
+    const x = (sq % 7) * 100, y = Math.floor(sq / 7) * 100, p = 14;
+    chalk.append(svgEl('path', { d: `M${x + p} ${y + p}L${x + 100 - p} ${y + 100 - p}M${x + 100 - p} ${y + p}L${x + p} ${y + 100 - p}`, 'stroke-width': 3, opacity: .8 }));
+  }
+  // starting squares get a ring in that side's colour
+  g.players.forEach(p => {
+    const sq = G.START_SQUARES[p.seat], x = (sq % 7) * 100, y = Math.floor(sq / 7) * 100;
+    chalk.append(svgEl('rect', { x: x + 7, y: y + 7, width: 86, height: 86, rx: 6, stroke: p.color, 'stroke-width': 4, opacity: .9 }));
+  });
+  // centre: a small kolam lotus — eight petals round a ring of dots
+  const k = svgEl('g', { transform: 'translate(350 350)', 'stroke-width': 2.4 });
+  for (let i = 0; i < 8; i++) k.append(svgEl('path', { d: 'M0 -9 C 13 -20 10 -36 0 -42 C -10 -36 -13 -20 0 -9Z', transform: `rotate(${i * 45})` }));
+  k.append(svgEl('circle', { r: 7 }));
+  for (let i = 0; i < 8; i++) {
+    const a = (i * 45 + 22.5) * Math.PI / 180;
+    k.append(svgEl('circle', { cx: Math.sin(a) * 34, cy: -Math.cos(a) * 34, r: 2.2, fill: 'var(--chalk)', stroke: 'none' }));
+  }
+  chalk.append(k);
+  svg.append(chalk);
+  return svg;
 }
 
 function boardView(g) {
@@ -375,9 +666,8 @@ function boardView(g) {
   const selVal = g.turn.rolls[ui.selRoll];
   const live = moves.filter(m => m.value === selVal);
   const movableKeys = new Set(live.map(m => m.kind === 'spawn' ? 'y' : turnP.coins[m.coin]));
-  const targets = new Set(live.map(m => G.squareOf(turnP.seat, m.to)));
 
-  // group coins per square
+  // group coins per square (minus any still travelling in an animation)
   const at = new Map();
   g.players.forEach((p, pi) => p.coins.forEach((pos, ci) => {
     if (pos < 0) return;
@@ -387,54 +677,154 @@ function boardView(g) {
   }));
 
   const board = h('div', { class: 'board' + (ui.edit ? ' editing' : '') });
+  board.append(chalkBoard(g));
   for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) {
     const sq = r * 7 + c;
-    const startSeat = G.START_SQUARES.indexOf(sq);
-    const ring = Math.min(r, c, 6 - r, 6 - c);
-    const cell = h('div', {
-      class: `sq ring${ring}` + (G.SAFE.has(sq) ? ' safe' : '') + (sq === G.CENTER ? ' center' : '') + (myTurn && targets.has(sq) ? ' target' : ''),
-      style: startSeat >= 0 && g.players.some(p => p.seat === startSeat) ? `--seat:${G.COLORS[startSeat]}` : null,
-      onclick: () => clickSquare(sq),
-    });
-    if (G.SAFE.has(sq)) cell.append(h('span', { class: 'x' }));
-    const here = at.get(sq) || [];
-    // one disc per player present, with a count
+    const cell = h('div', { class: 'sq', 'data-sq': sq, onclick: () => clickSquare(sq) });
     const byP = new Map();
-    here.forEach(o => { if (!byP.has(o.pi)) byP.set(o.pi, []); byP.get(o.pi).push(o); });
+    (at.get(sq) || []).forEach(o => { if (!byP.has(o.pi)) byP.set(o.pi, []); byP.get(o.pi).push(o); });
+    for (const [pi, list] of byP) {
+      const hide = fx.hidden.get(`s${sq}:${pi}`) || 0;
+      list.splice(0, hide);
+      if (!list.length) byP.delete(pi);
+    }
     const stack = h('div', { class: 'stack n' + byP.size });
     for (const [pi, list] of byP) {
       const p = g.players[pi];
       const canGo = myTurn && pi === g.turn.player && list.some(o => movableKeys.has(o.pos));
       const sel = ui.edit && ui.editSel && ui.editSel.player === pi && list.some(o => o.ci === ui.editSel.coin);
       stack.append(h('button', {
-        class: 'coin' + (canGo ? ' can' : '') + (sel ? ' sel' : '') + (sq === G.CENTER ? ' home' : ''),
+        class: 'coin' + (canGo ? ' can' : '') + (sel ? ' sel' : '') + (sq === G.CENTER ? ' athome' : ''),
         style: `--c:${p.color}`,
         title: `${p.name} ×${list.length}`,
         onclick: e => { e.stopPropagation(); if (ui.edit && ui.editSel && !list.some(o => o.ci === ui.editSel.coin)) return clickSquare(sq); clickCoin(pi, list[0].ci); },
-      }, list.length > 1 ? h('span', {}, list.length) : null));
+      }, pieces(list.length), list.length > 3 ? h('span', { class: 'count' }, list.length) : null));
     }
     cell.append(stack);
     board.append(cell);
   }
 
-  // yards sit outside each player's side
+  // yards are woven mats outside each side
   const yard = side => {
     const pi = g.players.findIndex(p => p.seat === side);
     if (pi < 0) return h('div', { class: 'yard empty side' + side });
     const p = g.players[pi];
     const waiting = p.coins.map((pos, ci) => ({ pos, ci })).filter(o => o.pos === G.YARD);
+    waiting.splice(0, fx.hidden.get('y' + pi) || 0);
     const home = p.coins.filter(x => x === G.HOME).length;
     const canSpawn = myTurn && pi === g.turn.player && movableKeys.has('y');
-    return h('div', { class: 'yard side' + side + (pi === g.turn.player ? ' active' : ''), style: `--c:${p.color}`, onclick: () => clickYard(pi) },
-      h('div', { class: 'yname' }, p.name, p.hasCut ? h('em', { title: 'Has cut — may enter inner rings' }, ' ✂') : null),
+    return h('div', { class: 'yard side' + side + (pi === g.turn.player ? ' active' : ''), 'data-yard': pi, style: `--c:${p.color}`, onclick: () => clickYard(pi) },
+      h('div', { class: 'yname' }, h('i', { class: 'dot' }), h('span', {}, p.name), p.hasCut ? h('em', { title: 'Has cut — may enter the inner square' }, '✂') : null),
       h('div', { class: 'ycoins' }, waiting.map(o => h('button', {
         class: 'coin' + (canSpawn ? ' can' : '') + (ui.edit && ui.editSel?.player === pi && ui.editSel.coin === o.ci ? ' sel' : ''),
         style: `--c:${p.color}`,
         onclick: e => { e.stopPropagation(); clickCoin(pi, o.ci); },
-      })), waiting.length === 0 ? h('small', {}, 'all out') : null),
+      }, piece())), waiting.length === 0 ? h('small', {}, 'all out') : null),
       home ? h('div', { class: 'yhome' }, `${home} home`) : null);
   };
-  return h('div', { class: 'table' }, yard(2), h('div', { class: 'mid' }, yard(3), board, yard(1)), yard(0));
+  return h('div', { class: 'table' }, yard(2), h('div', { class: 'mid' }, yard(3), h('div', { class: 'frame' }, board), yard(1)), yard(0));
+}
+
+// ---------- shells ----------
+// Six cowries. Face up (mouth showing) counts; all face down = 12.
+function shellSvg(up) {
+  const svg = svgEl('svg', { viewBox: '0 0 40 56', class: 'cowrie' + (up ? ' up' : '') });
+  if (up) {
+    svg.innerHTML = `
+      <ellipse cx="20" cy="28" rx="17" ry="25" fill="url(#cw-belly)" stroke="#b49a72" stroke-width="1"/>
+      <path d="M20 6 C 15 18, 25 38, 20 50" stroke="#5b3b1f" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+      <g stroke="#7a5532" stroke-width="1.6" stroke-linecap="round">
+        ${[12, 17, 22, 27, 32, 37, 42].map(y => { const x = 20 + Math.sin((y - 6) / 44 * Math.PI) * 2.2 * (y < 28 ? -1 : 1); return `<path d="M${x - 6} ${y}L${x - 2.5} ${y}M${x + 2.5} ${y}L${x + 6} ${y}"/>`; }).join('')}
+      </g>`;
+  } else {
+    svg.innerHTML = `
+      <ellipse cx="20" cy="28" rx="17" ry="25" fill="url(#cw-back)" stroke="#a7865a" stroke-width="1"/>
+      <g fill="#c49a66" opacity=".55"><circle cx="14" cy="20" r="2"/><circle cx="25" cy="16" r="1.6"/><circle cx="22" cy="30" r="2.2"/><circle cx="13" cy="36" r="1.5"/><circle cx="27" cy="40" r="1.8"/></g>
+      <ellipse cx="14" cy="17" rx="5" ry="9" fill="#fff" opacity=".55" transform="rotate(-15 14 17)"/>`;
+  }
+  return svg;
+}
+function shellDefs() {
+  const svg = svgEl('svg', { width: 0, height: 0, style: 'position:absolute' });
+  svg.innerHTML = `<defs>
+    <radialGradient id="cw-belly" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#fffaf0"/><stop offset=".7" stop-color="#eadbbd"/><stop offset="1" stop-color="#cdb48c"/></radialGradient>
+    <radialGradient id="blood" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#ff4a3a"/><stop offset=".55" stop-color="#e01b12"/><stop offset="1" stop-color="#9e0c07"/></radialGradient>
+    <linearGradient id="ks-shade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".22" stop-color="#fff" stop-opacity=".28"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+    <linearGradient id="ks-brass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6e4614"/><stop offset=".3" stop-color="#e0b066"/><stop offset=".55" stop-color="#b07a32"/><stop offset="1" stop-color="#6a4512"/></linearGradient>
+    <linearGradient id="kt-brass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d27a"/><stop offset=".5" stop-color="#d2a447"/><stop offset="1" stop-color="#9c7228"/></linearGradient>
+    <radialGradient id="cw-back" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="#fff6e4"/><stop offset=".55" stop-color="#e8cfa4"/><stop offset="1" stop-color="#b98f5e"/></radialGradient>
+  </defs>${KALASAM}`;
+  return svg;
+}
+
+// ---------- pieces: kalasam pots in each side's colour ----------
+// One drawing, reused everywhere with <use>, painted fully in the side's colour (--c) with neutral shading on top.
+const KALASAM = `
+  <symbol id="kalasam" viewBox="0 0 40 40">
+    <ellipse cx="20.5" cy="37.6" rx="12.5" ry="2.3" fill="#000" opacity=".45"/>
+    <g style="stroke:color-mix(in srgb,var(--c) 30%,#000)" stroke-width=".9" stroke-linejoin="round">
+      <path d="M8.5 37 L31.5 37 L29.2 33.2 L10.8 33.2 Z" style="fill:color-mix(in srgb,var(--c) 70%,#000)"/>
+      <path d="M10.8 33.2 Q3.6 22.5 14.8 17.6 L25.2 17.6 Q36.4 22.5 29.2 33.2 Z" style="fill:var(--c)"/>
+      <path d="M10.8 33.2 Q3.6 22.5 14.8 17.6 L25.2 17.6 Q36.4 22.5 29.2 33.2 Z" fill="url(#ks-shade)" stroke="none"/>
+      <rect x="13.2" y="13.4" width="13.6" height="4.2" rx="1.2" style="fill:color-mix(in srgb,var(--c) 78%,#000)"/>
+      <path d="M14.2 13.6 Q15.6 7.6 20 2.8 Q24.4 7.6 25.8 13.6 Z" style="fill:var(--c)"/>
+      <path d="M14.2 13.6 Q15.6 7.6 20 2.8 Q24.4 7.6 25.8 13.6 Z" fill="url(#ks-shade)" stroke="none"/>
+    </g>
+    <path d="M8.3 25.6 Q20 29 31.7 25.6" fill="none" stroke="#fff3d0" stroke-width="1.3" opacity=".85"/>
+    <path d="M8.9 28.4 Q20 31.8 31.1 28.4" fill="none" stroke="#fff3d0" stroke-width=".8" opacity=".6"/>
+    <path d="M17 12.4 Q17.8 8.6 20 5.6" stroke="#fff" stroke-width="1.1" fill="none" opacity=".5" stroke-linecap="round"/>
+    <circle cx="20" cy="2.9" r="1.9" fill="#f3d27a" stroke="#7a5418" stroke-width=".5"/>
+    <ellipse cx="14.4" cy="23" rx="2.1" ry="4.4" fill="#fff" opacity=".5" transform="rotate(18 14.4 23)"/>
+  </symbol>`;
+function piece(dx = 0, dy = 0, scale = 1) {
+  const svg = svgEl('svg', { viewBox: '0 0 40 40', class: 'piece' });
+  if (dx || dy || scale !== 1) svg.style.transform = `translate(${dx}%, ${dy}%) scale(${scale})`;
+  svg.append(svgEl('use', { href: '#kalasam' }));
+  return svg;
+}
+// Several of one colour on a square stand together as a small cluster.
+function pieces(n) {
+  if (n <= 1) return piece();
+  const spots = n === 2 ? [[-16, 4], [16, -2]] : [[-20, 6], [20, 2], [0, -10]];
+  const wrap = h('span', { class: 'cluster' });
+  spots.slice(0, Math.min(n, 3)).sort((a, b) => a[1] - b[1]).forEach(([x, y]) => wrap.append(piece(x, y, .82)));
+  return wrap;
+}
+
+// deterministic jitter so every screen shows the same scatter for a throw
+function scatter(seed, i) {
+  const r = n => { const x = Math.sin(seed * 9301 + i * 49297 + n * 233) * 10000; return x - Math.floor(x); };
+  return { rot: (r(1) - .5) * 70, dx: (r(2) - .5) * 8, dy: (r(3) - .5) * 10 };
+}
+
+// A long four-sided brass die (thaayakattai), seen from above, showing 0–3 pips.
+function kattaiSvg(n) {
+  const svg = svgEl('svg', { viewBox: '0 0 132 36', class: 'kattai' });
+  const pips = [];
+  const xs = { 0: [], 1: [66], 2: [48, 84], 3: [38, 66, 94] }[n];
+  for (const x of xs) pips.push(`<circle cx="${x}" cy="18" r="5.2" fill="#3a230e"/><circle cx="${x}" cy="18" r="5.2" fill="none" stroke="#fff3" stroke-width="1" transform="translate(.6 .8)"/>`);
+  svg.innerHTML = `
+    <rect x="2" y="3" width="128" height="30" rx="5" fill="url(#kt-brass)" stroke="#7a5418" stroke-width="1.2"/>
+    <rect x="2" y="3" width="128" height="9" rx="4" fill="#fff" opacity=".22"/>
+    <g stroke="#8c6420" stroke-width="1.4" opacity=".8"><path d="M14 5V31M19 5V31M113 5V31M118 5V31"/></g>
+    ${n === 0 ? '<path d="M56 18H76" stroke="#8c6420" stroke-width="1.4" opacity=".6"/>' : ''}
+    ${pips.join('')}`;
+  return svg;
+}
+
+function shellTray(g) {
+  const kind = g.settings.dice === 'kattai' ? 'kattai' : 'shells';
+  const shown = fx.shaking ? fx.shakeFaces : (g.turn.faces || null);
+  const seed = g.seq || 0;
+  const blank = kind === 'kattai' ? [0, 0] : Array(6).fill(false);
+  return h('div', { class: `tray ${kind}` + (fx.shaking ? ' shaking' : '') + (shown ? '' : ' idle') },
+    (shown || blank).map((f, i) => {
+      const s = scatter(fx.shaking ? Math.random() * 1000 : seed, i);
+      const rot = kind === 'kattai' ? s.rot * .15 + (i ? 3 : -3) : s.rot;
+      const el = h('span', { class: 'shell', style: `transform: translate(${s.dx}px, ${s.dy}px) rotate(${rot}deg)` });
+      el.append(kind === 'kattai' ? kattaiSvg(f) : shellSvg(f));
+      return el;
+    }));
 }
 
 function turnPanel(g) {
@@ -451,18 +841,24 @@ function turnPanel(g) {
   const who = owner && room.people[owner] ? room.people[owner].name : null;
   const kids = [
     h('div', { class: 'whose', style: `--c:${p.color}` },
-      h('i', { class: 'dot' }), h('span', {}, h('b', {}, p.name), t.isBonus ? ' · Kuththaattam turn' : "'s turn"),
+      h('i', { class: 'dot' }), h('span', {}, h('b', {}, p.name), t.isBonus ? ' · குத்தாட்டம் turn' : "'s turn"),
       who ? h('small', {}, ` (${owner === myId ? 'you' : who})`) : null),
   ];
   if (t.stage === 'rolling') {
-    kids.push(h('div', { class: 'rolls' }, t.rolls.length ? t.rolls.map(v => h('span', { class: 'chip done' }, v)) : h('span', { class: 'hint' }, p.unlocked ? 'Roll. 1, 5, 6, 12 roll again.' : 'Needs a 1 to start.')));
-    if (t.rolls.length) kids.push(h('div', { class: 'hint' }, 'Rolled a ' + t.rolls[t.rolls.length - 1] + ' — roll again!'));
-    kids.push(h('div', { class: 'shells' }, (ui.shells || Array(6).fill(false)).map(up => h('i', { class: 'shell' + (up ? ' up' : '') }))));
-    kids.push(h('button', { class: 'primary big', disabled: !mine || ui.rolling, onclick: rollShells }, 'Roll shells'));
+    const lost = t.discarded || [];
+    kids.push(h('div', { class: 'rolls' },
+      lost.map(v => h('span', { class: 'chip done dead', title: 'Thrown away — came before the first 1' }, v)),
+      t.rolls.map(v => h('span', { class: 'chip done' }, v)),
+      !t.rolls.length && !lost.length ? h('span', { class: 'hint' }, p.unlocked ? 'Roll. 1, 5, 6, 12 roll again.' : 'Needs a 1 to start. Rolls before it are thrown away.') : null));
+    const last = [...lost, ...t.rolls].length ? (t.rolls.length ? t.rolls[t.rolls.length - 1] : lost[lost.length - 1]) : null;
+    if (last != null) kids.push(h('div', { class: 'hint' }, 'Rolled a ' + last + ' — roll again!' + (!p.unlocked && !t.rolls.includes(1) ? ' Still waiting for a 1.' : '')));
+    kids.push(shellTray(g));
+    kids.push(h('button', { class: 'primary big', disabled: !mine || ui.rolling || fx.shaking, onclick: rollShells }, g.settings.dice === 'kattai' ? 'Roll dice' : 'Roll shells'));
     kids.push(h('div', { class: 'manual' }, h('small', {}, 'Rolled for real? Enter it:'),
       h('div', { class: 'chips' }, G.ROLL_VALUES.map(v => h('button', { class: 'chip', disabled: !mine, onclick: () => act({ type: 'roll', value: v }) }, v)))));
   } else {
     const moves = G.legalMoves(g);
+    if (g.turn.faces) kids.push(shellTray(g));
     kids.push(h('div', { class: 'hint' }, 'Pick a roll, then tap a glowing coin.'));
     kids.push(h('div', { class: 'rolls' }, t.rolls.map((v, i) => {
       const usable = moves.some(m => m.value === v);
@@ -470,7 +866,7 @@ function turnPanel(g) {
     })));
     const sel = t.rolls[ui.selRoll];
     if (sel != null && moves.some(m => m.value === sel && m.kind === 'spawn')) kids.push(h('div', { class: 'hint' }, `A ${sel} must bring out a coin — tap one in your yard.`));
-    kids.push(h('button', { class: 'small ghost', disabled: !mine, onclick: () => { if (confirm('Give up the remaining rolls?')) act({ type: 'endTurn' }); } }, 'Skip remaining rolls'));
+    kids.push(sureButton('skip', 'Skip remaining rolls', 'Tap again to skip', () => act({ type: 'endTurn' }), { class: 'small ghost', disabled: !mine }));
   }
   if (!mine) kids.push(h('div', { class: 'hint warn' }, `Waiting for ${who || p.name}…`));
   return h('div', { class: 'panel turn' }, kids);
@@ -486,7 +882,7 @@ function playersPanel(g) {
       return h('div', { class: 'prow' + (i === g.turn.player ? ' active' : ''), style: `--c:${p.color}` },
         h('i', { class: 'dot' }),
         h('div', { class: 'pinfo' }, h('b', {}, p.name, p.finishedRank ? ` · #${p.finishedRank}` : ''),
-          h('small', {}, `${out} out · ${home}/${p.coins.length} home` + (p.hasCut ? ' · cut ✂' : '') + (p.unlocked ? '' : ' · needs a 1'))),
+          h('small', {}, `${out} out · ${home}/${p.coins.length} home` + (p.hasCut ? ' · cut ✂' : G.mayEnter(g, i) ? ' · may go in (nothing to cut)' : ' · needs a cut to go in') + (p.unlocked ? '' : ' · needs a 1'))),
         mode === 'local' ? null : (owner === myId
           ? h('button', { class: 'small ghost', onclick: () => send({ type: 'claim', player: i, release: true }) }, 'Release')
           : ownerName ? h('small', { class: 'owner' }, ownerName)
@@ -494,7 +890,11 @@ function playersPanel(g) {
         ui.edit ? h('div', { class: 'editrow' },
           h('button', { class: 'small ghost', onclick: () => act({ type: 'setTurn', player: i }) }, 'Give turn'),
           h('button', { class: 'small ghost', onclick: () => act({ type: 'toggleFlag', player: i, flag: 'hasCut' }) }, p.hasCut ? 'Unset cut' : 'Set cut'),
-          h('button', { class: 'small ghost', onclick: () => { const n = prompt('Name', p.name); if (n != null) act({ type: 'rename', player: i, name: n }); } }, 'Rename')) : null);
+          (ui.renaming === i
+            ? h('input', { class: 'rename', value: p.name, maxlength: 20, autofocus: true,
+                onkeydown: e => { if (e.key === 'Enter') { ui.renaming = null; act({ type: 'rename', player: i, name: e.target.value }); } if (e.key === 'Escape') { ui.renaming = null; render(); } },
+                onblur: e => { if (ui.renaming === i) { ui.renaming = null; act({ type: 'rename', player: i, name: e.target.value }); } } })
+            : h('button', { class: 'small ghost', onclick: () => { ui.renaming = i; render(); setTimeout(() => $('.rename')?.select(), 0); } }, 'Rename'))) : null);
     }));
 }
 
@@ -502,7 +902,7 @@ function toolsPanel(g) {
   return h('div', { class: 'panel tools' },
     h('button', { class: 'small', disabled: !room.canUndo, onclick: () => send({ type: 'undo' }) }, '↶ Undo'),
     h('button', { class: 'small' + (ui.edit ? ' on' : ''), onclick: () => { ui.edit = !ui.edit; ui.editSel = null; render(); } }, ui.edit ? 'Done fixing' : 'Fix board'),
-    h('button', { class: 'small ghost', onclick: () => { if (confirm('Start a new game? The current board will be lost (Undo can bring it back).')) { ui.setup = { ...g.settings }; send({ type: 'newGame', settings: g.settings, names: g.players.map(p => p.name) }); } } }, 'Restart'),
+    sureButton('restart', 'Restart', 'Tap again — new game (Undo brings this one back)', () => { ui.setup = { ...g.settings }; send({ type: 'newGame', settings: g.settings, names: g.players.map(p => p.name) }); }, { class: 'small ghost' }),
     ui.edit ? h('p', { class: 'hint' }, ui.editSel ? 'Now tap a square (or that colour\'s yard) to put it there.' : 'Tap any coin, then where it should be. Rules are not checked.') : null);
 }
 
@@ -511,6 +911,7 @@ function logPanel(g) {
 }
 
 // ---------- boot ----------
+fxLayer.append(shellDefs());
 const params = new URLSearchParams(location.search);
 const code = params.get('room')?.toUpperCase();
 if (code) {

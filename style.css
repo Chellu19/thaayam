@@ -222,4 +222,11 @@ button.big { padding: 14px; font-size: 17px; }
   .ycoins .coin { width: 24px; }
   .top { gap: 8px; padding: 8px 10px; }
   .tray .cowrie { width: 26px; height: 37px; }
+  .tray { min-height: 0; padding: 8px; }
+  .tray.kattai { gap: 12px; padding: 10px 8px; }
+  .tray .kattai { width: 120px; height: 33px; }
+  .panel { padding: 12px; gap: 8px; }
+  .side { gap: 10px; }
+  button.big { padding: 12px; }
+  .chip { min-width: 38px; height: 38px; }
 }

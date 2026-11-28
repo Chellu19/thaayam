@@ -910,6 +910,14 @@ function logPanel(g) {
   return h('div', { class: 'panel' }, h('h4', {}, 'What happened'), h('div', { class: 'log' }, g.log.map(l => h('div', {}, l))));
 }
 
+// Keep a phone's screen awake while a game is open (where the browser allows it).
+let wakeLock = null;
+async function keepAwake() {
+  if (!mode || !('wakeLock' in navigator) || document.hidden || wakeLock) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* not allowed here */ }
+}
+['pointerdown', 'visibilitychange'].forEach(ev => document.addEventListener(ev, keepAwake));
+
 // ---------- boot ----------
 fxLayer.append(shellDefs());
 const params = new URLSearchParams(location.search);

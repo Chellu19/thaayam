@@ -13,4 +13,7 @@ Name them exactly (any of .mp3, .m4a, .wav, .ogg):
 A phone voice memo works fine: record close to the shells/dice on a hard floor,
 trim to the sound itself, and keep each file short (under 2 seconds).
 
-Currently here: `shells-shake.m4a` and `shells-land.m4a`, cut from a real cowrie recording with the background noise taken out.
+Currently here, all cleaned of background noise:
+- `shells-shake.m4a`, `shells-land.m4a` — cut from a real cowrie recording.
+- `kattai-shake.m4a` — three knocks of brass pagadai dice in the hand, spaced to fit the shake.
+- `kattai-land.m4a` — a separate pagadai throw, chosen for its full ring.

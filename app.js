@@ -537,6 +537,24 @@ function rollShells() {
   act({ type: 'roll', value: r.value, faces: r.faces });
 }
 
+// A roll typed in from a real throw gets matching faces (v shells up, or two dice adding to v),
+// so every screen shakes, plays the sounds and shows the result just like a thrown one.
+function facesFor(kind, v) {
+  if (kind === 'kattai') {
+    const pairs = [];
+    for (let a = 0; a <= 3; a++) for (let b = 0; b <= 3; b++) if ((a + b || 12) === v) pairs.push([a, b]);
+    return pairs[Math.floor(Math.random() * pairs.length)];
+  }
+  const up = v === 12 ? 0 : v, f = Array.from({ length: 6 }, (_, i) => i < up);
+  for (let i = f.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [f[i], f[j]] = [f[j], f[i]]; }
+  return f;
+}
+function enterRoll(v) {
+  if (ui.rolling || fx.shaking) return;
+  ui.rolling = true; setTimeout(() => { ui.rolling = false; }, 2500);
+  act({ type: 'roll', value: v, faces: facesFor(room.game.settings.dice, v) });
+}
+
 function clickCoin(pIdx, coin) {
   const g = room.game;
   if (ui.edit) { ui.editSel = { player: pIdx, coin }; return render(); }
@@ -1029,7 +1047,7 @@ function turnPanel(g) {
     kids.push(shellTray(g));
     kids.push(h('button', { class: 'primary big', disabled: !mine || ui.rolling || fx.shaking, onclick: rollShells }, g.settings.dice === 'kattai' ? 'Roll dice' : 'Roll shells'));
     kids.push(h('div', { class: 'manual' }, h('small', {}, 'Rolled for real? Enter it:'),
-      h('div', { class: 'keypad' }, G.ROLL_VALUES.map(v => h('button', { class: 'chip' + (v === 12 ? ' tall' : ''), disabled: !mine, onclick: () => act({ type: 'roll', value: v }) }, v)))));
+      h('div', { class: 'keypad' }, G.ROLL_VALUES.map(v => h('button', { class: 'chip' + (v === 12 ? ' tall' : ''), disabled: !mine, onclick: () => enterRoll(v) }, v)))));
   } else {
     const moves = G.legalMoves(g);
     if (g.turn.faces) kids.push(shellTray(g));

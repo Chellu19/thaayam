@@ -1029,7 +1029,7 @@ function turnPanel(g) {
     kids.push(shellTray(g));
     kids.push(h('button', { class: 'primary big', disabled: !mine || ui.rolling || fx.shaking, onclick: rollShells }, g.settings.dice === 'kattai' ? 'Roll dice' : 'Roll shells'));
     kids.push(h('div', { class: 'manual' }, h('small', {}, 'Rolled for real? Enter it:'),
-      h('div', { class: 'chips' }, G.ROLL_VALUES.map(v => h('button', { class: 'chip', disabled: !mine, onclick: () => act({ type: 'roll', value: v }) }, v)))));
+      h('div', { class: 'keypad' }, G.ROLL_VALUES.map(v => h('button', { class: 'chip' + (v === 12 ? ' tall' : ''), disabled: !mine, onclick: () => act({ type: 'roll', value: v }) }, v)))));
   } else {
     const moves = G.legalMoves(g);
     if (g.turn.faces) kids.push(shellTray(g));

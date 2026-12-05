@@ -262,7 +262,10 @@ function runMoves(anims, g) {
     setTimeout(() => { if (spot) slashFx(spot, size, victims.map(v => v.color)); }, moverMs + 60);
     setTimeout(() => cutMoment(g, ev), moverMs + CUT_MS - 120);
   }
-  if (ev?.type === 'move' && g.players[ev.player].coins[ev.coin] === G.HOME) setTimeout(S.home, moverMs + 60);
+  if (ev?.type === 'move' && g.players[ev.player].coins[ev.coin] === G.HOME) {
+    setTimeout(S.home, moverMs + 60);
+    setTimeout(() => homeMoment(g, ev), moverMs + 120);
+  }
   setTimeout(() => { if (gen === fx.gen) { fx.hidden.clear(); fxLayer.querySelectorAll('.ghost').forEach(el => el.remove()); render(); } }, end + 60);
 }
 
@@ -325,25 +328,45 @@ function cutMoment(g, ev) {
   const wrap = document.querySelector('.frame');
   wrap?.animate([{ transform: 'none' }, { transform: 'translate(-7px, 2px) rotate(-.6deg)' }, { transform: 'translate(6px, -3px) rotate(.5deg)' },
     { transform: 'translate(-4px, 1px)' }, { transform: 'translate(2px, 0)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
-  // The banner is for the குத்தாட்டம் itself: once per turn. Later cuts just slash.
-  if (!ev.bonus) return;
+  // Only the first cut of a turn earns the குத்தாட்டம்; later cuts still get the dance, as a plain வெட்டு! (cut).
   const who = g.players[ev.player];
   const names = ev.victims.map(i => g.players[i].name).join(' & ');
-  const banner = h('div', { class: 'cut-banner', style: `--c:${who.color}` },
-    h('div', { class: 'cb-title' }, 'குத்தாட்டம்!'),
-    h('div', { class: 'cb-sub' }, `${who.name} cut ${names}${ev.cut > 1 ? ` ×${ev.cut}` : ''} — one more turn`));
-  banner.insertAdjacentHTML('beforeend', dollSvg('rani', 'l') + dollSvg('raja', 'r'));
+  const cut = `${who.name} cut ${names}${ev.cut > 1 ? ` ×${ev.cut}` : ''}`;
+  showBanner(who.color, ev.bonus ? 'குத்தாட்டம்!' : 'வெட்டு!', ev.bonus ? `${cut} — one more turn` : cut, false);
+}
+
+// A coin reached the centre: பழம் (pazham)! The raja and rani put on crowns and dance.
+function homeMoment(g, ev) {
+  const who = g.players[ev.player];
+  const home = who.coins.filter(p => p === G.HOME).length;
+  const sub = who.finishedRank ? `${who.name} is home — finished #${who.finishedRank}!` : `${who.name} got a coin home · ${home}/${who.coins.length}`;
+  showBanner(who.color, 'பழம்!', sub, true);
+}
+
+function showBanner(color, title, sub, crowned) {
+  fxLayer.querySelectorAll('.cut-banner').forEach(el => el.remove());
+  const banner = h('div', { class: 'cut-banner' + (crowned ? ' pazham' : ''), style: `--c:${color}` },
+    h('div', { class: 'cb-title', lang: 'ta' }, title),
+    h('div', { class: 'cb-sub' }, sub));
+  banner.insertAdjacentHTML('beforeend', dollSvg('rani', 'l', crowned) + dollSvg('raja', 'r', crowned));
   fxLayer.append(banner);
   banner.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(.6) rotate(-4deg)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1.06) rotate(-2deg)', offset: .18 },
     { opacity: 1, transform: 'translate(-50%, -50%) scale(1) rotate(-2deg)', offset: .8 }, { opacity: 0, transform: 'translate(-50%, -50%) scale(1.04) rotate(-2deg)' }], { duration: 2200, easing: 'ease-out', fill: 'both' })
     .onfinish = () => banner.remove();
 }
 
-// Thanjavur thalaiyatti bommai — a raja and rani that bob, wobble and wave little swords on the cut banner.
-function dollSvg(kind, side) {
+// Thanjavur thalaiyatti bommai — a raja and rani that bob and wobble their heads. On the cut
+// banner they wave little swords; on the பழம் banner they wear crowns and twirl with both hands up.
+function dollSvg(kind, side, crowned = false) {
   const rani = kind === 'rani';
   const skirt = rani ? '#c2185b' : '#0e7c6b', blouse = rani ? '#f2c84b' : '#f7eedc', gold = '#f2c84b', skin = '#e0a878', ink = '#241510';
-  const hair = rani
+  const crown = `<path d="M33 27 L34 11 L42 19 L50 6 L58 19 L66 11 L67 27Z" fill="${gold}" stroke="#a8781a" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<rect x="32" y="24" width="36" height="6" rx="2" fill="${gold}" stroke="#a8781a" stroke-width="1.2"/>` +
+    `<circle cx="50" cy="15" r="2.6" fill="#d9302c"/><circle cx="41" cy="27" r="1.8" fill="#2e9a5a"/><circle cx="50" cy="27" r="1.8" fill="#2f6fe0"/><circle cx="59" cy="27" r="1.8" fill="#2e9a5a"/>` +
+    `<circle cx="34" cy="11" r="1.8" fill="#fff6d0"/><circle cx="50" cy="6" r="1.8" fill="#fff6d0"/><circle cx="66" cy="11" r="1.8" fill="#fff6d0"/>`;
+  const hair = crowned
+    ? `<path d="M30 44 Q28 26 50 26 Q72 26 70 44 Q66 33 50 32 Q34 33 30 44Z" fill="${ink}"/>` + (rani ? `<circle cx="50" cy="37" r="1.8" fill="#d9302c"/>` : '') + crown
+    : rani
     ? `<path d="M30 44 Q28 20 50 20 Q72 20 70 44 Q66 30 50 29 Q34 30 30 44Z" fill="${ink}"/><circle cx="50" cy="18" r="8" fill="${ink}"/>` +
       [[42, 16], [44, 11], [50, 9], [56, 11], [58, 16]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.4" fill="#fff"/>`).join('') +
       `<circle cx="50" cy="36" r="1.8" fill="#d9302c"/>`
@@ -352,13 +375,15 @@ function dollSvg(kind, side) {
   const mouth = rani
     ? `<path d="M45 54 Q50 61 55 54Z" fill="#8a2a22"/>`
     : `<path d="M50 53 Q44 49 39 53 Q37 50 35 52 Q38 57 44 56 Q48 56 50 54 Q52 56 56 56 Q62 57 65 52 Q63 50 61 53 Q56 49 50 53Z" fill="${ink}"/><path d="M47 58 Q50 60 53 58" stroke="#8a2a22" stroke-width="1.6" fill="none"/>`;
-  return `<svg class="cb-doll ${side}" viewBox="0 0 100 160" aria-hidden="true"><g class="dl-hop"><g class="dl-body">
+  return `<svg class="cb-doll ${side}${crowned ? ' crowned' : ''}" viewBox="0 0 100 160" aria-hidden="true"><g class="dl-hop"><g class="dl-body">
     <path d="M14 154 Q18 96 50 92 Q82 96 86 154 Q50 162 14 154Z" fill="${skirt}"/>
     <path d="M32 100 L26 155 M50 96 V158 M68 100 L74 155" stroke="#0003" stroke-width="2"/>
     <path d="M22 132 Q50 139 78 132" stroke="#f7eedc" stroke-width="3" fill="none"/>
     <path d="M14 154 Q50 162 86 154" stroke="${gold}" stroke-width="5" fill="none" stroke-linecap="round"/>
     <rect x="40" y="70" width="20" height="26" rx="8" fill="${blouse}"/><rect x="38" y="90" width="24" height="5" rx="2" fill="${gold}"/>
-    <path d="M41 76 Q30 84 38 92" stroke="${skin}" stroke-width="5" fill="none" stroke-linecap="round"/>
+    ${crowned
+      ? `<g class="dl-arm2"><path d="M41 75 Q30 70 24 60" stroke="${skin}" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="24" cy="60" r="3.5" fill="${skin}"/><path d="M21 64 L27 64" stroke="${gold}" stroke-width="2"/></g>`
+      : `<path d="M41 76 Q30 84 38 92" stroke="${skin}" stroke-width="5" fill="none" stroke-linecap="round"/>`}
     <rect x="46" y="60" width="8" height="12" fill="${skin}"/>
     <g class="dl-head"><circle cx="50" cy="44" r="20" fill="${skin}"/>${hair}
       <ellipse cx="43" cy="46" rx="3.2" ry="4" fill="${ink}"/><ellipse cx="57" cy="46" rx="3.2" ry="4" fill="${ink}"/>
@@ -366,9 +391,10 @@ function dollSvg(kind, side) {
       <ellipse cx="37" cy="53" rx="4" ry="2.4" fill="#ff8a9a" opacity=".7"/><ellipse cx="63" cy="53" rx="4" ry="2.4" fill="#ff8a9a" opacity=".7"/>
       ${mouth}<circle cx="30" cy="50" r="2.5" fill="${gold}"/><circle cx="30" cy="55" r="1.6" fill="${gold}"/><circle cx="70" cy="50" r="2.5" fill="${gold}"/><circle cx="70" cy="55" r="1.6" fill="${gold}"/></g>
     <g class="dl-arm"><path d="M59 75 Q70 70 76 60" stroke="${skin}" stroke-width="5" fill="none" stroke-linecap="round"/>
+      ${crowned ? `<circle cx="76" cy="60" r="3.5" fill="${skin}"/><path d="M73 64 L79 64" stroke="${gold}" stroke-width="2"/></g>` : `
       <path d="M76 58 Q86 34 74 12 Q81 34 72 57Z" fill="#f4f8fb" stroke="#4a5560" stroke-width="1.6"/>
       <path d="M69 57 L83 62" stroke="${gold}" stroke-width="3" stroke-linecap="round"/><path d="M76 60 L78 67" stroke="${gold}" stroke-width="3.5" stroke-linecap="round"/>
-      <circle cx="78.5" cy="68" r="2.5" fill="${gold}"/><circle cx="76" cy="60" r="3.5" fill="${skin}"/></g>
+      <circle cx="78.5" cy="68" r="2.5" fill="${gold}"/><circle cx="76" cy="60" r="3.5" fill="${skin}"/></g>`}
     <path d="M43 66 Q50 72 57 66" stroke="${gold}" stroke-width="2.5" fill="none"/>
   </g></g></svg>`;
 }

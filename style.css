@@ -224,6 +224,13 @@ button.big { padding: 14px; font-size: 17px; }
 .cb-doll .dl-arm { transform-origin: 59px 75px; animation: dlSword .44s ease-in-out infinite alternate; }
 .cb-doll.l .dl-hop, .cb-doll.l .dl-arm { animation-delay: -.22s; }
 .cb-doll.l .dl-body { animation-delay: -.44s; }
+.cb-doll.crowned .dl-arm { animation: dlWaveR .36s ease-in-out infinite alternate; }
+.cb-doll.crowned .dl-arm2 { transform-origin: 41px 75px; animation: dlWaveL .36s ease-in-out infinite alternate; }
+.cb-doll.crowned .dl-hop { animation: dlHop .36s ease-in-out infinite alternate, dlTwirl 1.44s ease-in-out infinite; transform-origin: 50px 100px; }
+.cut-banner.pazham { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 75%, #ffe9a0), color-mix(in srgb, var(--c) 70%, #000)); box-shadow: 0 30px 60px -15px #000d, 0 0 0 4px #f2c84b, 0 0 0 7px color-mix(in srgb, var(--c) 60%, #000); }
+@keyframes dlWaveR { from { transform: rotate(18deg); } to { transform: rotate(-22deg); } }
+@keyframes dlWaveL { from { transform: rotate(-18deg); } to { transform: rotate(22deg); } }
+@keyframes dlTwirl { 0%, 40% { scale: 1 1; } 50% { scale: -1 1; } 90%, 100% { scale: 1 1; } }
 @keyframes dlIn { from { opacity: 0; transform: translateY(30px) scale(.3); } }
 @keyframes dlHop { from { transform: translateY(0); } to { transform: translateY(-9px); } }
 @keyframes dlSway { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }

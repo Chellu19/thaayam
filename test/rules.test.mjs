@@ -291,3 +291,23 @@ console.log('banner-once tests passed');
   assert.equal(s.players[1].coins[0], G.YARD, 'cut stands');
 }
 console.log('kuththaattam-overshoot rewind tests passed');
+
+// Choked with coins still in the yard: only a later 1 or 5 bringing a coin out can save the chain
+function chokedWithYard(yard) {
+  let s = G.newGame({ numPlayers: 2, coins: 6 });
+  for (let c = 1 + yard; c < 6; c++) s = G.apply(s, { type: 'place', player: 0, coin: c, pos: G.HOME });
+  s = G.apply(s, { type: 'place', player: 0, coin: 0, pos: 20 });          // can't go past the entry: no cut yet
+  s = G.apply(s, { type: 'place', player: 1, coin: 0, pos: 0 });           // on its start square: safe, can't be cut
+  s = G.apply(s, { type: 'setTurn', player: 0 });
+  return G.apply(s, { type: 'roll', value: 12 });
+}
+{
+  let s = chokedWithYard(1);
+  assert.equal(s.turn.stage, 'rolling', 'one 12: a 1 or 5 could still bring out a coin to take it');
+  s = G.apply(s, { type: 'roll', value: 12 });
+  assert.equal(s.turn.player, 1, '12 + 12 with one coin in the yard can never be used — turn over');
+  s = chokedWithYard(2);
+  s = G.apply(s, { type: 'roll', value: 12 });
+  assert.equal(s.turn.stage, 'rolling', 'two coins in the yard could take a 12 each');
+}
+console.log('choke-with-yard tests passed');

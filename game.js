@@ -62,15 +62,17 @@ export function defaultSettings() {
   return { numPlayers: 4, coins: 6, anyoneCanMove: false, dice: 'shells' };
 }
 
-export function newGame(settings, names = []) {
+export const isColor = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+
+export function newGame(settings, names = [], colors = []) {
   const s = { ...defaultSettings(), ...settings };
-  s.numPlayers = clamp(s.numPlayers | 0, 1, 4);
+  s.numPlayers = clamp(s.numPlayers | 0, 2, 4);
   s.coins = clamp(s.coins | 0, MIN_COINS, MAX_COINS);
   if (!DICE[s.dice]) s.dice = 'shells';
   const players = seatsFor(s.numPlayers).map((seat, i) => ({
     seat,
     name: names[i] || COLOR_NAMES[seat],
-    color: COLORS[seat],
+    color: isColor(colors[i]) ? colors[i].toLowerCase() : COLORS[seat],
     coins: Array(s.coins).fill(YARD),
     unlocked: false,   // has used a 1 to bring out their first coin
     hasCut: false,     // has cut at least once (needed for the inner rings)
@@ -153,18 +155,24 @@ export function canUseAll(state, memo = new Map()) {
 // A 1/5/6/12 always forces another roll and every chain ends on a 2, 3 or 4, so at
 // least one more roll is coming (you can't finish on a 6 even 6 away). The check uses
 // the real board: a side that hasn't cut stays choked before the 5x5 entry unless one
-// of its own moves this turn could cut someone. Skipped while coins wait in the yard,
-// since a later 1 or 5 could bring one out to take the extra rolls.
+// of its own moves this turn could cut someone. While coins wait in the yard, the only
+// way out is a later 1 or 5 bringing a fresh coin out to take the rolls, so those are
+// tried too (up to three of them) before calling it an overshoot.
 const ENDINGS = [[2], [3], [4], ...CHAIN_VALUES.flatMap(c => [[c, 2], [c, 3], [c, 4]])];
 export function overshot(state) {
   const pl = state.players[state.turn.player];
-  if (!pl.unlocked || pl.coins.some(p => p === YARD)) return false;
+  if (!pl.unlocked) return false;
+  const yard = pl.coins.filter(p => p === YARD).length;
+  const spawns = [[]];
+  for (let k = 1; k <= Math.min(yard, 3); k++)
+    for (let ones = 0; ones <= k; ones++) spawns.push([...Array(ones).fill(1), ...Array(k - ones).fill(5)]);
   const base = {
     phase: 'playing', settings: state.settings, lastEvent: null,
     players: state.players.map(p => ({ ...p, coins: [...p.coins] })),
   };
   const memo = new Map();
-  return !ENDINGS.some(more => canUseAll({ ...base, turn: { ...state.turn, rolls: [...state.turn.rolls, ...more], stage: 'moving' } }, memo));
+  return !spawns.some(pre => ENDINGS.some(more =>
+    canUseAll({ ...base, turn: { ...state.turn, rolls: [...state.turn.rolls, ...pre, ...more], stage: 'moving' } }, memo)));
 }
 
 // Play a move on a scratch copy (no log), for looking ahead.
@@ -327,6 +335,12 @@ export function apply(prev, action) {
       if (!state.players[action.player]) throw new Error('Bad player');
       state.turn = startTurn(state, action.player);
       log(`(edit) Turn given to ${state.players[action.player].name}`);
+      return state;
+    }
+    case 'recolor': {
+      const p = state.players[action.player];
+      if (!p || !isColor(action.color)) throw new Error('Bad colour');
+      p.color = action.color.toLowerCase();
       return state;
     }
     case 'rename': {

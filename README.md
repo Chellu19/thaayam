@@ -7,7 +7,8 @@ WebRTC through PeerJS's free public broker. The host's browser holds the game.
 ## What we built
 - **Rooms:** create a room → share the 5-letter code or invite link → others join from any browser/phone.
 - **Live board:** everyone sees the same coins; each person taps "I'm this" to take a colour.
-- **Rules built in:** 1–4 sides, 6–12 coins each, cowrie shells (each 50/50) or two 0–3 dice chosen at setup, or type in a real roll; a chain that already overshoots ends the turn at once,
+- **Team colours:** pick any colour for each team at setup (colour picker), or change it mid-game by tapping the team's dot.
+- **Rules built in:** 2–4 sides, 6–12 coins each, cowrie shells (each 50/50) or two 0–3 dice chosen at setup, or type in a real roll; a chain that already overshoots ends the turn at once,
   chaining on 1/5/6/12, spawning with 1 (first) then 1/5, cutting, kuththaattam (an overshooting kuththaattam undoes the whole turn), exact finish.
 - **Sounds:** built-in cowrie clicks and brass dice rings; drop real recordings into `sounds/` (see its README) to use those instead.
 - **Feel:** chalk board on red-oxide floor, wooden pawns, cowries that tumble on every screen, coins that walk the path, a Kuththaattam banner on cuts, and synthesized sounds (mute button in the top bar; a chime when it's your colour's turn).
@@ -26,7 +27,7 @@ WebRTC through PeerJS's free public broker. The host's browser holds the game.
 - Rolls of 1, 5, 6, 12 roll again; 2, 3, 4 end the rolling. Then each roll is used by one coin.
 - Nothing moves until you've used a 1 to bring out your first coin. Until a side's first 1, any rolls before it in the chain are thrown away (5/6/12 still roll again); the 1 and everything after it are kept. After that, while coins are waiting, every 1 and 5 must bring one out.
 - Landing on opponents on a non-safe square sends them all back. Cutting earns one extra turn (குத்தாட்டம், kuththaattam), however many you cut — at most one per turn, so a cut during the extra turn earns nothing more. If the குத்தாட்டம் rolls overshoot (can't all be used), the whole turn is undone — the cut coins go back, any coin that finished that turn goes back, and play passes on.
-- Every roll in a turn must be used. Coins must land exactly on the centre; if the rolls can't all be used (e.g. a 12 that would overshoot), the whole turn is skipped and nothing moves. Moves that would leave a roll stranded aren't offered. Since a 1, 5, 6 or 12 always forces another roll (and a chain always ends on a 2, 3 or 4), you can never finish on a chain roll — a coin 6 away can't finish with a 6; rolling stops the moment the chain can no longer fit — that includes a side that hasn't cut, whose coins can't go past the 5×5 entry (unless one of this turn's moves could cut someone and open it).
+- Every roll in a turn must be used. Coins must land exactly on the centre; if the rolls can't all be used (e.g. a 12 that would overshoot), the whole turn is skipped and nothing moves. Moves that would leave a roll stranded aren't offered. Since a 1, 5, 6 or 12 always forces another roll (and a chain always ends on a 2, 3 or 4), you can never finish on a chain roll — a coin 6 away can't finish with a 6; rolling stops the moment the chain can no longer fit — that includes a side that hasn't cut, whose coins can't go past the 5×5 entry (unless one of this turn's moves could cut someone and open it). With coins still in the yard, the chain is only kept going if a later 1 or 5 bringing a coin out could take the rolls.
 
 ## Develop
 ```

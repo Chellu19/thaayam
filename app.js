@@ -31,7 +31,7 @@ let room = { code: null, game: null, claims: {}, people: {}, history: [] };   //
 let host = { game: null, claims: {}, people: {}, history: [] };               // the authority (host / local only)
 let mode = null;               // 'local' | 'host' | 'guest'
 let net = { peer: null, conns: new Map(), hostConn: null, status: 'offline', lostAt: 0 };
-let ui = { selRoll: null, edit: false, editSel: null, shells: null, rolling: false, toast: '', setup: G.defaultSettings(), names: ['', '', '', ''] };
+let ui = { selRoll: null, edit: false, editSel: null, shells: null, rolling: false, toast: '', setup: G.defaultSettings(), names: ['', '', '', ''], colors: [...G.COLORS] };
 
 const saveHost = () => {
   if (mode === 'local') LS.setItem('thaayam-local', JSON.stringify({ game: host.game, history: host.history.slice(-30) }));
@@ -45,7 +45,7 @@ function handle(msg, from) {
     if (msg.type === 'hello') { host.people[from] = { name: String(msg.name || 'Guest').slice(0, 20) }; }
     else if (msg.type === 'newGame') {
       if (g) host.history.push(g);
-      host.game = G.newGame(msg.settings, msg.names);
+      host.game = G.newGame(msg.settings, msg.names, msg.colors);
       host.claims = {};
     } else if (msg.type === 'claim') {
       const k = String(msg.player);
@@ -120,7 +120,7 @@ function apply(snap, prev) {
   const g = room.game;
   if (g?.lastEvent?.type === 'roll') ui.rolling = false;
   if (g) S.preload(g.settings.dice || 'shells');
-  if (g) g.players.forEach(p => { p.color = G.COLORS[p.seat]; }); // games saved before a colour tweak
+  if (g) g.players.forEach(p => { if (!G.isColor(p.color)) p.color = G.COLORS[p.seat]; });
   if (g && g.turn.stage === 'moving') {
     const moves = G.legalMoves(g);
     if (ui.selRoll == null || g.turn.rolls[ui.selRoll] === undefined || !moves.some(m => m.value === g.turn.rolls[ui.selRoll]))
@@ -586,15 +586,19 @@ function setupPanel() {
   const check = (label, key, hint) => h('label', { class: 'check' },
     h('input', { type: 'checkbox', checked: s[key], onchange: e => { s[key] = e.target.checked; } }),
     h('span', {}, label, hint ? h('small', {}, hint) : null));
+  s.numPlayers = Math.max(2, s.numPlayers);
   const seats = G.seatsFor(s.numPlayers);
+  // A side that picked its own colour isn't called "Red" etc. by default.
+  const names = seats.map((seat, i) => ui.names[i] || (ui.colors[seat] !== G.COLORS[seat] ? `Team ${i + 1}` : ''));
   return h('main', { class: 'setup' },
     h('div', { class: 'home-card wide' },
       h('h2', {}, 'New game'),
       mode !== 'local' ? h('p', { class: 'sub' }, 'Share the room code ', h('b', {}, room.code), ' or the invite link. Anyone in the room can set up and start.') : null,
-      h('div', { class: 'grid2' }, num('Players / teams', 'numPlayers', 1, 4), num('Coins each', 'coins', G.MIN_COINS, G.MAX_COINS)),
+      h('div', { class: 'grid2' }, num('Players / teams', 'numPlayers', 2, 4), num('Coins each', 'coins', G.MIN_COINS, G.MAX_COINS)),
       h('div', { class: 'names' }, seats.map((seat, i) => h('label', { class: 'nm' },
-        h('i', { class: 'dot', style: `background:${G.COLORS[seat]}` }),
-        h('input', { placeholder: G.COLOR_NAMES[seat] + ' team name', value: ui.names[i], maxlength: 20, oninput: e => { ui.names[i] = e.target.value; } })))),
+        h('input', { type: 'color', class: 'swatch', value: ui.colors[seat], title: 'Pick this team\'s colour',
+          oninput: e => { ui.colors[seat] = e.target.value; }, onchange: () => render() }),
+        h('input', { placeholder: (ui.colors[seat] !== G.COLORS[seat] ? `Team ${i + 1}` : G.COLOR_NAMES[seat] + ' team') + ' name', value: ui.names[i], maxlength: 20, oninput: e => { ui.names[i] = e.target.value; } })))),
       h('p', { class: 'hint' }, 'Coins can only go into the inner 5×5 square after their side has cut someone. ✕ squares are safe.'),
       h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'Throw with'),
         h('div', { class: 'seg' }, Object.entries(G.DICE).map(([k, d]) => h('button', {
@@ -604,7 +608,7 @@ function setupPanel() {
         ? 'Two long dice with sides 0, 1, 2, 3, added up; 0 + 0 counts as 12. A 3 is most likely; 6 and 12 each come 1 in 16.'
         : 'Six cowries, each 50/50; count the ones face up, none up = 12. A 3 is most likely; 6 and 12 each come 1 in 64.'),
       check('Anyone can move for any colour', 'anyoneCanMove', 'Off: once someone picks a colour, only they can roll for it.'),
-      h('button', { class: 'primary', onclick: () => send({ type: 'newGame', settings: { ...s }, names: ui.names.slice(0, s.numPlayers) }) }, 'Start game')));
+      h('button', { class: 'primary', onclick: () => send({ type: 'newGame', settings: { ...s }, names, colors: seats.map(seat => ui.colors[seat]) }) }, 'Start game')));
 }
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -880,7 +884,8 @@ function playersPanel(g) {
       const home = p.coins.filter(x => x === G.HOME).length;
       const out = p.coins.filter(x => x >= 0 && x < G.HOME).length;
       return h('div', { class: 'prow' + (i === g.turn.player ? ' active' : ''), style: `--c:${p.color}` },
-        h('i', { class: 'dot' }),
+        h('input', { type: 'color', class: 'swatch', value: p.color, title: 'Change colour',
+          onchange: e => act({ type: 'recolor', player: i, color: e.target.value }) }),
         h('div', { class: 'pinfo' }, h('b', {}, p.name, p.finishedRank ? ` · #${p.finishedRank}` : ''),
           h('small', {}, `${out} out · ${home}/${p.coins.length} home` + (p.hasCut ? ' · cut ✂' : G.mayEnter(g, i) ? ' · may go in (nothing to cut)' : ' · needs a cut to go in') + (p.unlocked ? '' : ' · needs a 1'))),
         mode === 'local' ? null : (owner === myId
@@ -902,7 +907,7 @@ function toolsPanel(g) {
   return h('div', { class: 'panel tools' },
     h('button', { class: 'small', disabled: !room.canUndo, onclick: () => send({ type: 'undo' }) }, '↶ Undo'),
     h('button', { class: 'small' + (ui.edit ? ' on' : ''), onclick: () => { ui.edit = !ui.edit; ui.editSel = null; render(); } }, ui.edit ? 'Done fixing' : 'Fix board'),
-    sureButton('restart', 'Restart', 'Tap again — new game (Undo brings this one back)', () => { ui.setup = { ...g.settings }; send({ type: 'newGame', settings: g.settings, names: g.players.map(p => p.name) }); }, { class: 'small ghost' }),
+    sureButton('restart', 'Restart', 'Tap again — new game (Undo brings this one back)', () => { ui.setup = { ...g.settings }; send({ type: 'newGame', settings: g.settings, names: g.players.map(p => p.name), colors: g.players.map(p => p.color) }); }, { class: 'small ghost' }),
     ui.edit ? h('p', { class: 'hint' }, ui.editSel ? 'Now tap a square (or that colour\'s yard) to put it there.' : 'Tap any coin, then where it should be. Rules are not checked.') : null);
 }
 

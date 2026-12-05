@@ -134,6 +134,17 @@ function apply(snap, prev) {
     const changed = pt.player !== t.player || pt.stage !== 'rolling' || pt.rolls.length || (pt.discarded || []).length;
     if (started && changed) setTimeout(S.chime, anims.length ? 700 : 0);
   }
+  // A coin crossing into the 5x5 square lights up its side's entry triangles as it passes the corner.
+  const ev = g?.lastEvent;
+  if (prev && g && g.seq > prev.seq && ev?.type === 'move' && ev.kind === 'move' && !document.hidden) {
+    const from = prev.players[ev.player]?.coins[ev.coin], to = g.players[ev.player].coins[ev.coin];
+    if (from >= 0 && from < G.OUTER_LEN && to >= G.OUTER_LEN) {
+      const start = performance.now() + (G.OUTER_LEN - from) * STEP_MS;
+      fx.boost = { player: ev.player, start, end: start + 1300 };
+      setTimeout(render, start - performance.now());
+      setTimeout(render, fx.boost.end - performance.now() + 30);
+    }
+  }
   render();
   if (anims.length) runMoves(anims, g);
 }
@@ -788,11 +799,19 @@ function chalkBoard(g) {
     const sq = G.START_SQUARES[p.seat], x = (sq % 7) * 100, y = Math.floor(sq / 7) * 100;
     chalk.append(svgEl('rect', { x: x + 7, y: y + 7, width: 86, height: 86, rx: 6, stroke: p.color, 'stroke-width': 4, opacity: .9 }));
   });
-  // entry boosts: three triangles in each side's colour, like a boost pad, from its last outer
+  // entry boosts: three triangles in the side's colour, like a boost pad, from its last outer
   // square to the centre of its 5x5 entry square. They light up in turn; the phase follows the clock so re-renders
   // don't restart the pulse.
   const phase = -(performance.now() % 1200);
-  g.players.forEach(p => {
+  // Only shown for the side whose turn it is, and only while one of its moves this turn
+  // would actually carry a coin into the 5x5 square.
+  const t = g.turn, me = g.players[t.player];
+  const entering = g.phase === 'playing' && t.stage === 'moving' && G.legalMoves(g).some(m =>
+    m.kind === 'move' && me.coins[m.coin] < G.OUTER_LEN && m.to >= G.OUTER_LEN);
+  const now = performance.now(), b = fx.boost && now < fx.boost.end ? fx.boost : null;
+  const lit = b && now >= b.start;
+  const shown = b ? [g.players[b.player]] : entering ? [me] : [];
+  shown.forEach(p => {
     const ctr = pos => { const [r, c] = G.PATHS[p.seat][pos]; return [c * 100 + 50, r * 100 + 50]; };
     const [ax, ay] = ctr(G.OUTER_LEN - 1), [bx, by] = ctr(G.OUTER_LEN);
     const len = Math.hypot(bx - ax, by - ay), dx = (bx - ax) / len, dy = (by - ay) / len, nx = -dy, ny = dx;
@@ -802,9 +821,9 @@ function chalkBoard(g) {
       const cx = mx + dx * off, cy = my + dy * off;
       const pt = (f, s) => `${(cx + dx * f * sz + nx * s * sz).toFixed(1)} ${(cy + dy * f * sz + ny * s * sz).toFixed(1)}`;
       chalk.append(svgEl('path', {
-        d: `M${pt(12, 0)}L${pt(-10, 15)}L${pt(-4, 0)}L${pt(-10, -15)}Z`, class: 'boost',
+        d: `M${pt(12, 0)}L${pt(-10, 15)}L${pt(-4, 0)}L${pt(-10, -15)}Z`, class: lit ? 'boost lit' : 'boost',
         fill: p.color, stroke: 'var(--chalk)', 'stroke-width': 2, 'stroke-linejoin': 'round',
-        style: `animation-delay:${phase + k * 200}ms`,
+        style: `animation-delay:${lit ? b.start - now + k * 120 : phase + k * 200}ms`,
       }));
     });
   });

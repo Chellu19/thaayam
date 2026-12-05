@@ -12,7 +12,7 @@ WebRTC through PeerJS's free public broker. The host's browser holds the game.
   chaining on 1/5/6/12, spawning with 1 (first) then 1/5, cutting, kuththaattam (an overshooting kuththaattam undoes the whole turn), exact finish.
 - **Sounds:** built-in cowrie clicks and brass dice rings; drop real recordings into `sounds/` (see its README) to use those instead.
 - **Feel:** chalk board on red-oxide floor, wooden pawns, cowries that tumble on every screen, coins that walk the path, a dancing Thanjavur raja and rani on every cut (waving little swords under குத்தாட்டம் for the first cut of a turn, வெட்டு for later ones) and again, crowned, under பழம் when a coin reaches the centre, and synthesized sounds (mute button in the top bar; a chime when it's your colour's turn).
-- **Entry markers:** three pulsing boost triangles in each team's colour show where it turns from the outer ring into the 5×5 square.
+- **Entry markers:** three pulsing boost triangles in the team's colour show where it turns into the 5×5 square — only while one of its moves that turn can take a coin in.
 - **Rules sheet:** a "How to play" button on the home screen and a Rules button in the game's top bar open the full rules, with a map of the path.
 - **Fix board:** move any coin anywhere by hand, give the turn to anyone, undo.
 - **Survives refreshes:** the host can reload and pick up where it left off; if the host

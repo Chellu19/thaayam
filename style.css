@@ -290,4 +290,11 @@ body.noscroll { overflow: hidden; }
 /* entry boost triangles on the board */
 .chalk .boost { animation: boost 1.2s ease-in-out infinite; }
 @keyframes boost { 0%, 100% { opacity: .6; } 25% { opacity: 1; } 50% { opacity: .6; } }
-@media (prefers-reduced-motion: reduce) { .chalk .boost { animation: none; opacity: .9; } }
+.chalk .boost.lit { transform-box: fill-box; transform-origin: center; animation: boostLit 1s ease-out both; }
+@keyframes boostLit {
+  0% { opacity: .6; transform: scale(1); filter: none; }
+  20% { opacity: 1; transform: scale(1.6); filter: brightness(1.7) drop-shadow(0 0 6px #fff); }
+  60% { opacity: 1; transform: scale(1.15); filter: brightness(1.3); }
+  100% { opacity: 0; transform: scale(1); filter: none; }
+}
+@media (prefers-reduced-motion: reduce) { .chalk .boost { animation: none; opacity: .9; } .chalk .boost.lit { animation: none; } }

@@ -562,7 +562,83 @@ function homeScreen() {
         const saved = LS.getItem('thaayam-local'); if (saved) Object.assign(host, JSON.parse(saved));
         broadcast();
       } }, 'Play on this device only'),
+      h('button', { class: 'link', onclick: openRules }, 'How to play'),
     ));
+}
+
+// ---------- rules sheet (kept outside #app so live re-renders don't reset its scroll) ----------
+let rulesEl = null;
+function pathMap() {
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 70 70');
+  svg.setAttribute('class', 'rules-map');
+  const pt = pos => { const [r, c] = G.PATHS[0][pos]; return `${c * 10 + 5},${r * 10 + 5}`; };
+  let inner = '<rect width="70" height="70" rx="2" fill="#8f3a20"/><g stroke="#f7eedc" stroke-width=".6" fill="none" opacity=".75">';
+  for (let i = 1; i < 7; i++) inner += `<path d="M${i * 10} 0V70M0 ${i * 10}H70"/>`;
+  for (const sq of G.SAFE) { const c = sq % 7, r = Math.floor(sq / 7); inner += `<path d="M${c * 10 + 2} ${r * 10 + 2}l6 6M${c * 10 + 8} ${r * 10 + 2}l-6 6"/>`; }
+  inner += '</g>';
+  const seg = (a, b, col) => `<polyline points="${Array.from({ length: b - a + 1 }, (_, i) => pt(a + i)).join(' ')}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  inner += seg(0, G.OUTER_LEN, '#ffd21a') + seg(G.OUTER_LEN, 40, '#7fd3ff') + seg(40, G.HOME, '#ff8fb0');
+  const [r0, c0] = G.PATHS[0][0];
+  inner += `<circle cx="${c0 * 10 + 5}" cy="${r0 * 10 + 5}" r="3" fill="#d8322f" stroke="#fff" stroke-width="1"/>`;
+  inner += `<circle cx="35" cy="35" r="2.6" fill="#fff"/>`;
+  svg.innerHTML = inner;
+  return svg;
+}
+function rulesSheet() {
+  const sec = (title, ...kids) => h('section', {}, h('h3', {}, title), ...kids);
+  const ul = (...items) => h('ul', {}, items.map(x => h('li', {}, x)));
+  const b = t => h('b', {}, t);
+  const ta = t => h('span', { lang: 'ta' }, t);
+  const close = () => { rulesEl.hidden = true; document.body.classList.remove('noscroll'); };
+  const card = h('div', { class: 'rules-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'How to play' },
+    h('header', {}, h('h2', {}, 'How to play ', ta('தாயம்')), h('button', { class: 'small ghost', 'aria-label': 'Close rules', onclick: close }, '✕')),
+    h('div', { class: 'rules-body' },
+      sec('The goal',
+        h('p', {}, 'Get every one of your coins to the centre of the board. The first side home wins; the rest play on for the other places.')),
+      sec('The path',
+        h('div', { class: 'rules-path' }, pathMap(),
+          ul(['Start on the middle square of your own edge (the red dot is Red\'s start).'],
+            [b('Yellow:'), ' go anticlockwise once round the outer ring.'],
+            [b('Blue:'), ' step into the 5×5 square at its corner and go round it clockwise.'],
+            [b('Pink:'), ' step into the 3×3 square, go round clockwise, then into the centre.'])),
+        h('p', {}, b('✕ squares are safe:'), ' the four start squares, the four corners of the 5×5 square, and the centre. Nobody can be cut there.')),
+      sec('Rolling',
+        ul([b('Cowrie shells:'), ' throw six; count the ones that land face up. None up counts as ', b('12'), '.'],
+          [b('Two 0–3 dice:'), ' add the two; 0 + 0 counts as ', b('12'), '.'],
+          [b('1, 5, 6, 12'), ' — roll again. ', b('2, 3, 4'), ' — stop rolling.'],
+          ['When you stop, use each roll on one coin, in any order. Different rolls can go to different coins.'])),
+      sec('Bringing coins out',
+        ul(['Nothing moves until you roll a ', b('1'), '. That 1 brings out your first coin.'],
+          ['Rolls before your first 1 are thrown away (a 5, 6 or 12 still lets you roll again).'],
+          ['After that, while coins are waiting, every ', b('1'), ' and ', b('5'), ' must bring one out.'])),
+      sec(['Cutting and ', ta('குத்தாட்டம்')],
+        ul(['Land on an opponent\'s coin on a non-safe square and it goes back to their yard — every coin of theirs on that square.'],
+          ['A cut earns one extra turn: ', ta('குத்தாட்டம்'), ' (kuththaattam). Only one per turn, however many you cut, and a cut during the extra turn earns nothing more.'],
+          ['If the ', ta('குத்தாட்டம்'), ' rolls can\'t all be used, the ', b('whole turn is undone'), ': the cut coins come back, your coins go back to where they were, and play passes on.'])),
+      sec('Going inside',
+        ul(['Your coins can\'t enter the 5×5 square until your side has cut someone. Until then they wait at the squares before the entry corner.'],
+          ['If there\'s nobody left for you to cut (no opponent coins in a yard or on the outer ring), you may go in without a cut.'])),
+      sec('Every roll must be used',
+        ul(['Coins must land ', b('exactly'), ' on the centre.'],
+          ['If your rolls can\'t all be used, the whole turn is skipped and nothing moves. The game only offers moves that leave every roll usable.'],
+          ['A 1, 5, 6 or 12 always brings another roll, so you can\'t finish on one: a coin 6 away can\'t go home on a 6.'],
+          ['Rolling stops the moment the rolls can no longer fit — overshooting the centre, or a side that hasn\'t cut going past the entry. With coins still waiting in the yard, it carries on only if a later 1 or 5 bringing one out could take the rolls.'])),
+      sec('Playing here',
+        ul(['Tap ', b('I\'m this'), ' next to a colour to play it. Only you can roll for it (unless "anyone can move" was turned on).'],
+          ['Tap ', b('Roll'), ', or enter a real throw with the number buttons. Pick a roll, then tap a glowing coin.'],
+          [b('Fix board'), ' lets anyone move coins by hand or give the turn to someone; ', b('Undo'), ' takes back the last action.'])),
+    ));
+  rulesEl = h('div', { class: 'rules', hidden: true, onclick: e => { if (e.target === rulesEl) close(); } }, card);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !rulesEl.hidden) close(); });
+  document.body.append(rulesEl);
+}
+function openRules() {
+  if (!rulesEl) rulesSheet();
+  rulesEl.hidden = false;
+  document.body.classList.add('noscroll');
+  rulesEl.querySelector('.rules-body').scrollTop = 0;
+  rulesEl.querySelector('header button').focus();
 }
 
 function boardMark() {
@@ -595,6 +671,7 @@ function gameScreen() {
       h('span', { class: 'label' }, 'Room'), h('b', { class: 'codebig' }, room.code),
       h('button', { class: 'small', onclick: copyInvite }, 'Copy invite link')) : null,
     h('div', { class: 'status ' + (net.status === 'online' || mode === 'local' ? 'ok' : 'warn') }, statusText()),
+    h('button', { class: 'small', onclick: openRules }, 'Rules'),
     h('button', { class: 'small sound', title: S.isMuted() ? 'Sound off' : 'Sound on', 'aria-label': S.isMuted() ? 'Turn sound on' : 'Turn sound off',
       onclick: () => { S.setMuted(!S.isMuted()); render(); if (!S.isMuted()) setTimeout(S.chime, 60); } }, S.isMuted() ? '🔇' : '🔊'),
     sureButton('leave', 'Leave', 'Tap again to leave', leaveRoom, { class: 'small ghost' }),

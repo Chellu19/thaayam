@@ -799,19 +799,12 @@ function chalkBoard(g) {
     const sq = G.START_SQUARES[p.seat], x = (sq % 7) * 100, y = Math.floor(sq / 7) * 100;
     chalk.append(svgEl('rect', { x: x + 7, y: y + 7, width: 86, height: 86, rx: 6, stroke: p.color, 'stroke-width': 4, opacity: .9 }));
   });
-  // entry boosts: three triangles in the side's colour, like a boost pad, from its last outer
-  // square to the centre of its 5x5 entry square. They light up in turn; the phase follows the clock so re-renders
-  // don't restart the pulse.
-  const phase = -(performance.now() % 1200);
-  // Only shown for the side whose turn it is, and only while one of its moves this turn
-  // would actually carry a coin into the 5x5 square.
-  const t = g.turn, me = g.players[t.player];
-  const entering = g.phase === 'playing' && t.stage === 'moving' && G.legalMoves(g).some(m =>
-    m.kind === 'move' && me.coins[m.coin] < G.OUTER_LEN && m.to >= G.OUTER_LEN);
-  const now = performance.now(), b = fx.boost && now < fx.boost.end ? fx.boost : null;
-  const lit = b && now >= b.start;
-  const shown = b ? [g.players[b.player]] : entering ? [me] : [];
-  shown.forEach(p => {
+  // entry boosts: three triangles in the side's colour, like a boost pad, from its last outer square
+  // to the centre of its 5x5 entry square. Hidden until a coin actually crosses in: then they light up
+  // in turn as it passes the corner, and hide again. The delay follows the clock so re-renders don't
+  // restart the flash.
+  const now = performance.now(), b = fx.boost && now >= fx.boost.start && now < fx.boost.end ? fx.boost : null;
+  (b ? [g.players[b.player]] : []).forEach(p => {
     const ctr = pos => { const [r, c] = G.PATHS[p.seat][pos]; return [c * 100 + 50, r * 100 + 50]; };
     const [ax, ay] = ctr(G.OUTER_LEN - 1), [bx, by] = ctr(G.OUTER_LEN);
     const len = Math.hypot(bx - ax, by - ay), dx = (bx - ax) / len, dy = (by - ay) / len, nx = -dy, ny = dx;
@@ -821,9 +814,9 @@ function chalkBoard(g) {
       const cx = mx + dx * off, cy = my + dy * off;
       const pt = (f, s) => `${(cx + dx * f * sz + nx * s * sz).toFixed(1)} ${(cy + dy * f * sz + ny * s * sz).toFixed(1)}`;
       chalk.append(svgEl('path', {
-        d: `M${pt(12, 0)}L${pt(-10, 15)}L${pt(-4, 0)}L${pt(-10, -15)}Z`, class: lit ? 'boost lit' : 'boost',
+        d: `M${pt(12, 0)}L${pt(-10, 15)}L${pt(-4, 0)}L${pt(-10, -15)}Z`, class: 'boost',
         fill: p.color, stroke: 'var(--chalk)', 'stroke-width': 2, 'stroke-linejoin': 'round',
-        style: `animation-delay:${lit ? b.start - now + k * 120 : phase + k * 200}ms`,
+        style: `animation-delay:${b.start - now + k * 120}ms`,
       }));
     });
   });

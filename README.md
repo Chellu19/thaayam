@@ -11,7 +11,7 @@ WebRTC through PeerJS's free public broker. The host's browser holds the game.
 - **Rules built in:** 2–4 sides, 6–12 coins each, cowrie shells (each 50/50) or two 0–3 dice chosen at setup, or type in a real roll; a chain that already overshoots ends the turn at once,
   chaining on 1/5/6/12, spawning with 1 (first) then 1/5, cutting, kuththaattam (an overshooting kuththaattam undoes the whole turn), exact finish.
 - **Sounds:** built-in cowrie clicks and brass dice rings; drop real recordings into `sounds/` (see its README) to use those instead.
-- **Feel:** chalk board on red-oxide floor, wooden pawns, cowries that tumble on every screen, coins that walk the path, a Kuththaattam banner on cuts, and synthesized sounds (mute button in the top bar; a chime when it's your colour's turn).
+- **Feel:** chalk board on red-oxide floor, wooden pawns, cowries that tumble on every screen, coins that walk the path, a Kuththaattam banner on cuts with a dancing Thanjavur raja and rani waving little swords, and synthesized sounds (mute button in the top bar; a chime when it's your colour's turn).
 - **Fix board:** move any coin anywhere by hand, give the turn to anyone, undo.
 - **Survives refreshes:** the host can reload and pick up where it left off; if the host
   disappears, a guest can carry on hosting from its own copy.

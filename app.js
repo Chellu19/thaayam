@@ -332,10 +332,45 @@ function cutMoment(g, ev) {
   const banner = h('div', { class: 'cut-banner', style: `--c:${who.color}` },
     h('div', { class: 'cb-title' }, 'குத்தாட்டம்!'),
     h('div', { class: 'cb-sub' }, `${who.name} cut ${names}${ev.cut > 1 ? ` ×${ev.cut}` : ''} — one more turn`));
+  banner.insertAdjacentHTML('beforeend', dollSvg('rani', 'l') + dollSvg('raja', 'r'));
   fxLayer.append(banner);
   banner.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(.6) rotate(-4deg)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1.06) rotate(-2deg)', offset: .18 },
     { opacity: 1, transform: 'translate(-50%, -50%) scale(1) rotate(-2deg)', offset: .8 }, { opacity: 0, transform: 'translate(-50%, -50%) scale(1.04) rotate(-2deg)' }], { duration: 2200, easing: 'ease-out', fill: 'both' })
     .onfinish = () => banner.remove();
+}
+
+// Thanjavur thalaiyatti bommai — a raja and rani that bob, wobble and wave little swords on the cut banner.
+function dollSvg(kind, side) {
+  const rani = kind === 'rani';
+  const skirt = rani ? '#c2185b' : '#0e7c6b', blouse = rani ? '#f2c84b' : '#f7eedc', gold = '#f2c84b', skin = '#e0a878', ink = '#241510';
+  const hair = rani
+    ? `<path d="M30 44 Q28 20 50 20 Q72 20 70 44 Q66 30 50 29 Q34 30 30 44Z" fill="${ink}"/><circle cx="50" cy="18" r="8" fill="${ink}"/>` +
+      [[42, 16], [44, 11], [50, 9], [56, 11], [58, 16]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.4" fill="#fff"/>`).join('') +
+      `<circle cx="50" cy="36" r="1.8" fill="#d9302c"/>`
+    : `<path d="M28 38 Q28 14 50 14 Q72 14 72 38 Q50 32 28 38Z" fill="#e8742c"/><path d="M29 36 Q50 30 71 36" stroke="${gold}" stroke-width="3" fill="none"/>` +
+      `<path d="M58 18 Q66 2 74 6 Q66 10 62 20Z" fill="#2e9a5a"/><circle cx="58" cy="20" r="3" fill="#d9302c"/>`;
+  const mouth = rani
+    ? `<path d="M45 54 Q50 61 55 54Z" fill="#8a2a22"/>`
+    : `<path d="M50 53 Q44 49 39 53 Q37 50 35 52 Q38 57 44 56 Q48 56 50 54 Q52 56 56 56 Q62 57 65 52 Q63 50 61 53 Q56 49 50 53Z" fill="${ink}"/><path d="M47 58 Q50 60 53 58" stroke="#8a2a22" stroke-width="1.6" fill="none"/>`;
+  return `<svg class="cb-doll ${side}" viewBox="0 0 100 160" aria-hidden="true"><g class="dl-hop"><g class="dl-body">
+    <path d="M14 154 Q18 96 50 92 Q82 96 86 154 Q50 162 14 154Z" fill="${skirt}"/>
+    <path d="M32 100 L26 155 M50 96 V158 M68 100 L74 155" stroke="#0003" stroke-width="2"/>
+    <path d="M22 132 Q50 139 78 132" stroke="#f7eedc" stroke-width="3" fill="none"/>
+    <path d="M14 154 Q50 162 86 154" stroke="${gold}" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <rect x="40" y="70" width="20" height="26" rx="8" fill="${blouse}"/><rect x="38" y="90" width="24" height="5" rx="2" fill="${gold}"/>
+    <path d="M41 76 Q30 84 38 92" stroke="${skin}" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <rect x="46" y="60" width="8" height="12" fill="${skin}"/>
+    <g class="dl-head"><circle cx="50" cy="44" r="20" fill="${skin}"/>${hair}
+      <ellipse cx="43" cy="46" rx="3.2" ry="4" fill="${ink}"/><ellipse cx="57" cy="46" rx="3.2" ry="4" fill="${ink}"/>
+      <circle cx="44" cy="44.6" r="1.1" fill="#fff"/><circle cx="58" cy="44.6" r="1.1" fill="#fff"/>
+      <ellipse cx="37" cy="53" rx="4" ry="2.4" fill="#ff8a9a" opacity=".7"/><ellipse cx="63" cy="53" rx="4" ry="2.4" fill="#ff8a9a" opacity=".7"/>
+      ${mouth}<circle cx="30" cy="50" r="2.5" fill="${gold}"/><circle cx="30" cy="55" r="1.6" fill="${gold}"/><circle cx="70" cy="50" r="2.5" fill="${gold}"/><circle cx="70" cy="55" r="1.6" fill="${gold}"/></g>
+    <g class="dl-arm"><path d="M59 75 Q70 70 76 60" stroke="${skin}" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M76 58 Q86 34 74 12 Q81 34 72 57Z" fill="#f4f8fb" stroke="#4a5560" stroke-width="1.6"/>
+      <path d="M69 57 L83 62" stroke="${gold}" stroke-width="3" stroke-linecap="round"/><path d="M76 60 L78 67" stroke="${gold}" stroke-width="3.5" stroke-linecap="round"/>
+      <circle cx="78.5" cy="68" r="2.5" fill="${gold}"/><circle cx="76" cy="60" r="3.5" fill="${skin}"/></g>
+    <path d="M43 66 Q50 72 57 66" stroke="${gold}" stroke-width="2.5" fill="none"/>
+  </g></g></svg>`;
 }
 
 // ---------- networking (PeerJS / WebRTC, no server of our own) ----------

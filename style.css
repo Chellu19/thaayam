@@ -214,6 +214,26 @@ button.big { padding: 14px; font-size: 17px; }
 }
 .cb-title { font-family: var(--display); font-size: clamp(34px, 7vw, 60px); font-weight: 700; letter-spacing: .5px; text-shadow: 0 3px 0 #0005; }
 .cb-sub { font-size: 15px; margin-top: 4px; opacity: .95; }
+/* the dancing raja and rani: pop in, hop, sway, wobble heads, wave swords */
+.cb-doll { position: absolute; bottom: -22px; width: 110px; overflow: visible; animation: dlIn .4s cubic-bezier(.3, 1.6, .5, 1) both; filter: drop-shadow(0 6px 4px #0006); }
+.cb-doll.l { left: -92px; scale: -1 1; }   /* mirrored so both swords wave on the outside */
+.cb-doll.r { right: -92px; }
+.cb-doll .dl-hop { animation: dlHop .44s ease-in-out infinite alternate; }
+.cb-doll .dl-body { transform-origin: 50px 156px; animation: dlSway .88s ease-in-out infinite alternate; }
+.cb-doll .dl-head { transform-origin: 50px 64px; animation: dlHead .22s ease-in-out infinite alternate; }
+.cb-doll .dl-arm { transform-origin: 59px 75px; animation: dlSword .44s ease-in-out infinite alternate; }
+.cb-doll.l .dl-hop, .cb-doll.l .dl-arm { animation-delay: -.22s; }
+.cb-doll.l .dl-body { animation-delay: -.44s; }
+@keyframes dlIn { from { opacity: 0; transform: translateY(30px) scale(.3); } }
+@keyframes dlHop { from { transform: translateY(0); } to { transform: translateY(-9px); } }
+@keyframes dlSway { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+@keyframes dlHead { from { transform: rotate(-13deg); } to { transform: rotate(13deg); } }
+@keyframes dlSword { from { transform: rotate(32deg); } to { transform: rotate(-30deg); } }
+@media (max-width: 720px) {
+  .cb-doll { width: 56px; bottom: auto; top: -80px; }
+  .cb-doll.l { left: -4px; } .cb-doll.r { right: -4px; }
+}
+@media (prefers-reduced-motion: reduce) { .cb-doll, .cb-doll * { animation: none !important; } }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 50; max-width: 90vw; box-shadow: 0 10px 20px #0008; }
 

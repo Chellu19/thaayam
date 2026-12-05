@@ -141,7 +141,7 @@ function apply(snap, prev) {
     if (from >= 0 && from < G.OUTER_LEN && to >= G.OUTER_LEN) {
       const start = performance.now() + (G.OUTER_LEN - from) * STEP_MS;
       fx.boost = { player: ev.player, start, end: start + 1300 };
-      setTimeout(render, start - performance.now());
+      setTimeout(() => { S.zap(); render(); }, start - performance.now());
       setTimeout(render, fx.boost.end - performance.now() + 30);
     }
   }

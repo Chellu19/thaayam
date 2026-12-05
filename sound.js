@@ -189,3 +189,22 @@ export function slash() {
   }
 }
 
+
+// A coin crossing into the 5x5 square: an electric zap — a fast rising buzz with a crackle on top.
+export function zap() {
+  if (!ready()) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(1900, t + 0.16);
+  const wob = ctx.createOscillator(); wob.frequency.value = 38;                 // buzzy wobble
+  const wobAmt = ctx.createGain(); wobAmt.gain.value = 120;
+  wob.connect(wobAmt).connect(o.frequency);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3;
+  f.frequency.setValueAtTime(700, t); f.frequency.exponentialRampToValueAtTime(3800, t + 0.16);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+  o.connect(f).connect(g).connect(ctx.destination);
+  o.start(t); wob.start(t); o.stop(t + 0.28); wob.stop(t + 0.28);
+  for (let i = 0; i < 7; i++) noise(t + 0.08 + Math.random() * 0.18, { dur: 0.012, freq: 5000 + Math.random() * 4000, q: 4, gain: 0.12 });   // crackle
+  tone(t + 0.14, { freq: 2637, dur: 0.3, gain: 0.05, type: 'sine', attack: 0.002 });                                                         // spark
+}

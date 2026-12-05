@@ -12,3 +12,5 @@ Name them exactly (any of .mp3, .m4a, .wav, .ogg):
 
 A phone voice memo works fine: record close to the shells/dice on a hard floor,
 trim to the sound itself, and keep each file short (under 2 seconds).
+
+Currently here: `shells-shake.m4a` and `shells-land.m4a`, cut from a real cowrie recording with the background noise taken out.

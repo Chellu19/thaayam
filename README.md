@@ -10,7 +10,7 @@ WebRTC through PeerJS's free public broker. The host's browser holds the game.
 - **Team colours:** pick any colour for each team at setup (colour picker), or change it mid-game by tapping the team's dot.
 - **Rules built in:** 2–4 sides, 6–12 coins each, cowrie shells (each 50/50) or two 0–3 dice chosen at setup, or type in a real roll; a chain that already overshoots ends the turn at once,
   chaining on 1/5/6/12, spawning with 1 (first) then 1/5, cutting, kuththaattam (an overshooting kuththaattam undoes the whole turn), exact finish.
-- **Sounds:** built-in cowrie clicks and brass dice rings; drop real recordings into `sounds/` (see its README) to use those instead.
+- **Sounds:** a real cowrie-shell recording (cleaned of background noise) for the shake and the throw; synthesized brass rings for the dice until recordings are added. Any recording dropped into `sounds/` (see its README) replaces the built-in sound.
 - **Feel:** chalk board on red-oxide floor, wooden pawns, cowries that tumble on every screen, coins that walk the path, a dancing Thanjavur raja and rani on every cut (waving little swords under குத்தாட்டம் for the first cut of a turn, வெட்டு for later ones) and again, crowned, under பழம் when a coin reaches the centre, and synthesized sounds (mute button in the top bar; a chime when it's your colour's turn).
 - **Entry markers:** three boost triangles in the team's colour light up where a coin turns into the 5×5 square, just as it crosses.
 - **Rules sheet:** a "How to play" button on the home screen and a Rules button in the game's top bar open the full rules, with a map of the path.

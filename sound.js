@@ -54,7 +54,7 @@ function tone(t, { freq = 440, to = null, dur = 0.2, gain = 0.2, type = 'sine', 
 // Drop real recordings into sounds/ with these names and they're used instead of the
 // synthesized ones: shells-shake, shells-land, kattai-shake, kattai-land (.mp3/.m4a/.wav/.ogg).
 const samples = {};
-const EXT = ['mp3', 'm4a', 'wav', 'ogg'];
+const EXT = ['m4a', 'mp3', 'wav', 'ogg'];
 async function loadSample(name) {
   if (name in samples) return samples[name];
   samples[name] = null;

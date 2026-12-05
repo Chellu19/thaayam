@@ -90,6 +90,13 @@ export function newGame(settings, names = []) {
 function freshTurn(player, bonus = false) {
   return { player, stage: 'rolling', rolls: [], discarded: [], cutThisTurn: false, isBonus: bonus };
 }
+// Each turn keeps a copy of the board from its start: if a cut earns a குத்தாட்டம்
+// and those rolls then overshoot, the whole turn (cut, finishes and all) is undone.
+function startTurn(state, player) {
+  const t = freshTurn(player);
+  t.start = state.players.map(p => ({ coins: [...p.coins], hasCut: p.hasCut, unlocked: p.unlocked }));
+  return t;
+}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -254,7 +261,7 @@ export function apply(prev, action) {
         log(`${pl.name} rolled ${t.rolls.join(' + ')} — overshoots, turn skipped, nothing moves`);
         t.rolls = [];
         t.stage = 'moving';
-        settle(state, log, true);
+        settle(state, log, 'overshoot');
         return state;
       }
       if (!CHAIN_VALUES.includes(v)) {
@@ -296,7 +303,7 @@ export function apply(prev, action) {
       log(`${pl.name} passed`);
       t.rolls = [];
       t.stage = 'moving';
-      settle(state, log, true);
+      settle(state, log, 'pass');
       return state;
     }
     case 'place': { // free edit: put any coin anywhere
@@ -318,7 +325,7 @@ export function apply(prev, action) {
     }
     case 'setTurn': {
       if (!state.players[action.player]) throw new Error('Bad player');
-      state.turn = freshTurn(action.player);
+      state.turn = startTurn(state, action.player);
       log(`(edit) Turn given to ${state.players[action.player].name}`);
       return state;
     }
@@ -357,6 +364,7 @@ function doCuts(state, pIdx, pos, log) {
 }
 
 // After rolling or moving: end the turn if nothing more can be done.
+// forced: 'overshoot' (rolls can never all be used) or 'pass' (player gave up the rest).
 function settle(state, log, forced = false) {
   const t = state.turn;
   if (t.stage !== 'moving') return;
@@ -371,13 +379,20 @@ function settle(state, log, forced = false) {
   const me = state.players[t.player];
   if (!forced && t.rolls.length && legalMoves(state).length && !me.finishedRank) return;
   if (t.rolls.length && !forced) log(`${me.name} can't use all of ${t.rolls.join(' + ')} — turn skipped, nothing moves`);
+  // A cut earned a குத்தாட்டம் that can't be played out: rewind the whole turn.
+  const skipped = forced === 'overshoot' || (!forced && t.rolls.length);
+  if (skipped && t.isBonus && t.start) {
+    t.start.forEach((b, i) => Object.assign(state.players[i], { coins: [...b.coins], hasCut: b.hasCut, unlocked: b.unlocked }));
+    if (state.lastEvent) state.lastEvent.rewind = true;
+    log(`${me.name}'s குத்தாட்டம் overshoots — the whole turn is undone, the cut coins go back`);
+  }
   // At most one kuththaattam per turn: a cut made during the extra turn earns nothing more.
   if (t.cutThisTurn && !t.isBonus && !me.finishedRank) {
-    state.turn = freshTurn(t.player, true);
+    state.turn = { ...freshTurn(t.player, true), start: t.start };
     log(`குத்தாட்டம்! ${me.name} gets one extra turn.`);
     return;
   }
   let n = t.player;
   do { n = (n + 1) % state.players.length; } while (state.players[n].finishedRank);
-  state.turn = freshTurn(n);
+  state.turn = startTurn(state, n);
 }

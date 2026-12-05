@@ -247,3 +247,47 @@ s = G.apply(s, { type: 'move', roll: s.turn.rolls.indexOf(6), coin: 1 });
 assert.equal(s.lastEvent.cut, 1);
 assert.equal(s.lastEvent.bonus, false, 'second cut in the same turn does not');
 console.log('banner-once tests passed');
+
+// A cut earns a குத்தாட்டம் that then overshoots → the whole turn is undone
+{
+  let s = G.newGame({ numPlayers: 2, coins: 6 });
+  for (let c = 2; c < 6; c++) s = G.apply(s, { type: 'place', player: 0, coin: c, pos: G.HOME });
+  s = G.apply(s, { type: 'place', player: 0, coin: 0, pos: 40 });
+  s = G.apply(s, { type: 'place', player: 0, coin: 1, pos: 43 });
+  const victim = G.posOfSquare(2, G.squareOf(0, 42));
+  s = G.apply(s, { type: 'place', player: 1, coin: 0, pos: victim });
+  s = G.apply(s, { type: 'setTurn', player: 0 });
+  s = G.apply(s, { type: 'roll', value: 5 });
+  s = G.apply(s, { type: 'roll', value: 2 });
+  s = G.apply(s, { type: 'move', roll: 0, coin: 1 });           // 43 + 5 → home
+  s = G.apply(s, { type: 'move', roll: 0, coin: 0 });           // 40 + 2 → cut
+  assert.equal(s.players[0].coins[1], G.HOME);
+  assert.equal(s.players[1].coins[0], G.YARD, 'cut');
+  assert.ok(s.turn.isBonus && s.turn.player === 0, 'குத்தாட்டம் turn');
+  s = G.apply(s, { type: 'roll', value: 6 });                   // 6 away: 6 + another roll overshoots
+  assert.equal(s.turn.player, 1, 'passes to the next player');
+  assert.deepEqual(s.players[0].coins.slice(0, 2), [40, 43], 'finish and cut both undone');
+  assert.equal(s.players[1].coins[0], victim, 'cut coin comes back');
+  assert.equal(s.players[0].hasCut, false, 'cut credit removed');
+  assert.ok(s.lastEvent.rewind);
+}
+// ...but a roll that only overshoots ONE coin isn't an overshoot: another coin can take it
+{
+  let s = G.newGame({ numPlayers: 2, coins: 6 });
+  for (let c = 3; c < 6; c++) s = G.apply(s, { type: 'place', player: 0, coin: c, pos: G.HOME });
+  s = G.apply(s, { type: 'place', player: 0, coin: 0, pos: 40 });
+  s = G.apply(s, { type: 'place', player: 0, coin: 1, pos: 10 });
+  s = G.apply(s, { type: 'place', player: 0, coin: 2, pos: 26 });
+  s = G.apply(s, { type: 'place', player: 1, coin: 0, pos: G.posOfSquare(2, G.squareOf(0, 42)) });
+  s = G.apply(s, { type: 'setTurn', player: 0 });
+  s = G.apply(s, { type: 'roll', value: 2 });
+  s = G.apply(s, { type: 'move', roll: 0, coin: 0 });           // 40 + 2 → cut
+  assert.ok(s.turn.isBonus);
+  s = G.apply(s, { type: 'roll', value: 12 });                  // too far for the coin at 42…
+  s = G.apply(s, { type: 'roll', value: 3 });
+  assert.equal(s.turn.player, 0, '…but other coins can use it, so the turn goes on');
+  assert.ok(G.legalMoves(s).length > 0);
+  assert.ok(G.legalMoves(s).every(m => m.coin !== 0 || m.value === 3), 'the coin at 42 can only take the 3');
+  assert.equal(s.players[1].coins[0], G.YARD, 'cut stands');
+}
+console.log('kuththaattam-overshoot rewind tests passed');

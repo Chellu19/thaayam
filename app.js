@@ -788,6 +788,26 @@ function chalkBoard(g) {
     const sq = G.START_SQUARES[p.seat], x = (sq % 7) * 100, y = Math.floor(sq / 7) * 100;
     chalk.append(svgEl('rect', { x: x + 7, y: y + 7, width: 86, height: 86, rx: 6, stroke: p.color, 'stroke-width': 4, opacity: .9 }));
   });
+  // entry boosts: three triangles in each side's colour, like a boost pad, from its last outer
+  // square to the centre of its 5x5 entry square. They light up in turn; the phase follows the clock so re-renders
+  // don't restart the pulse.
+  const phase = -(performance.now() % 1200);
+  g.players.forEach(p => {
+    const ctr = pos => { const [r, c] = G.PATHS[p.seat][pos]; return [c * 100 + 50, r * 100 + 50]; };
+    const [ax, ay] = ctr(G.OUTER_LEN - 1), [bx, by] = ctr(G.OUTER_LEN);
+    const len = Math.hypot(bx - ax, by - ay), dx = (bx - ax) / len, dy = (by - ay) / len, nx = -dy, ny = dx;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;            // the shared corner of the two squares
+    // small in the outer square, growing as they reach the centre of the entry square
+    [[-28, .7], [12, .9], [52, 1.1]].forEach(([off, sz], k) => {
+      const cx = mx + dx * off, cy = my + dy * off;
+      const pt = (f, s) => `${(cx + dx * f * sz + nx * s * sz).toFixed(1)} ${(cy + dy * f * sz + ny * s * sz).toFixed(1)}`;
+      chalk.append(svgEl('path', {
+        d: `M${pt(12, 0)}L${pt(-10, 15)}L${pt(-4, 0)}L${pt(-10, -15)}Z`, class: 'boost',
+        fill: p.color, stroke: 'var(--chalk)', 'stroke-width': 2, 'stroke-linejoin': 'round',
+        style: `animation-delay:${phase + k * 200}ms`,
+      }));
+    });
+  });
   // centre: a small kolam lotus — eight petals round a ring of dots
   const k = svgEl('g', { transform: 'translate(350 350)', 'stroke-width': 2.4 });
   for (let i = 0; i < 8; i++) k.append(svgEl('path', { d: 'M0 -9 C 13 -20 10 -36 0 -42 C -10 -36 -13 -20 0 -9Z', transform: `rotate(${i * 45})` }));

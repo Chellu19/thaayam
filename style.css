@@ -286,3 +286,8 @@ body.noscroll { overflow: hidden; }
   .rules-path { flex-direction: column; align-items: flex-start; }
   .rules-map { width: 150px; align-self: center; }
 }
+
+/* entry boost triangles on the board */
+.chalk .boost { animation: boost 1.2s ease-in-out infinite; }
+@keyframes boost { 0%, 100% { opacity: .6; } 25% { opacity: 1; } 50% { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .chalk .boost { animation: none; opacity: .9; } }

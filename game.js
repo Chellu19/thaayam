@@ -184,6 +184,7 @@ export function canUseAll(state, memo = new Map()) {
 // of its own moves this turn could cut someone. While coins wait in the yard, the only
 // way out is a later 1 or 5 bringing a fresh coin out to take the rolls, so those are
 // tried too (up to three of them) before calling it an overshoot.
+// (The one exception, a lone 1 that takes the last coin home, is finishesOnOne below.)
 const ENDINGS = [[2], [3], [4], ...CHAIN_VALUES.flatMap(c => [[c, 2], [c, 3], [c, 4]])];
 export function overshot(state) {
   const pl = state.players[state.turn.player];
@@ -199,6 +200,14 @@ export function overshot(state) {
   const memo = new Map();
   return !spawns.some(pre => ENDINGS.some(more =>
     canUseAll({ ...base, turn: { ...state.turn, rolls: [...state.turn.rolls, ...pre, ...more], stage: 'moving' } }, memo)));
+}
+
+// The one chain roll you can finish on: the last coin is a single step from home and the
+// turn's only roll is a 1 (not 6 then 1, even if the 6 was thrown away). That 1 ends the rolling, and the game is finished with it.
+function finishesOnOne(state) {
+  const { rolls, discarded, player } = state.turn;
+  const left = state.players[player].coins.filter(p => p !== HOME);
+  return !discarded?.length && rolls.length === 1 && rolls[0] === 1 && left.length === 1 && left[0] === HOME - 1;
 }
 
 // Play a move on a scratch copy (no log), for looking ahead.
@@ -293,15 +302,16 @@ export function apply(prev, action) {
       else t.rolls.push(v);
       // In a team the 1 itself lets this person in, even if no coin is left in the yard to bring out.
       if (pl.members && v === 1 && !pl.unlocked) { pl.unlocked = true; log(`${who} rolled a தாயம் — their rolls count now`); }
+      const last1 = finishesOnOne(state);
       // Short-circuit: once the rolls so far can never all be used (an overshoot), stop rolling.
-      if (CHAIN_VALUES.includes(v) && t.rolls.length && overshot(state)) {
+      if (!last1 && CHAIN_VALUES.includes(v) && t.rolls.length && overshot(state)) {
         log(`${who} rolled ${t.rolls.join(' + ')} — overshoots, turn skipped, nothing moves`);
         t.rolls = [];
         t.stage = 'moving';
         settle(state, log, 'overshoot');
         return state;
       }
-      if (!CHAIN_VALUES.includes(v)) {
+      if (last1 || !CHAIN_VALUES.includes(v)) {
         t.stage = 'moving';
         const lost = t.discarded?.length ? ` (lost before the 1: ${t.discarded.join(', ')})` : '';
         log(`${who} rolled ${t.rolls.join(' + ') || 'nothing usable'}${lost}`);

@@ -213,6 +213,31 @@ assert.equal(s.turn.player, 1, '3 away: 1 + 1 means at least 4 — turn over');
 s = G.apply(lastCoin(G.HOME - 8), { type: 'roll', value: 6 });
 s = G.apply(s, { type: 'roll', value: 2 });
 assert.equal(G.legalMoves(s).length, 2, '8 away: 6 + 2 finishes');
+// ...except a lone 1 when the last coin is exactly one step away
+s = G.apply(lastCoin(G.HOME - 1), { type: 'roll', value: 1 });
+assert.equal(s.turn.stage, 'moving', '1 away: the 1 stops the rolling');
+s = G.apply(s, { type: 'move', roll: 0, coin: 0 });
+assert.equal(s.phase, 'over'); assert.deepEqual(s.winners, [0, 1]);
+for (const v of [5, 6, 12, 2, 3, 4]) {
+  s = G.apply(lastCoin(G.HOME - 1), { type: 'roll', value: v });
+  assert.equal(s.turn.player, 1, `1 away: a ${v} is still an overshoot`);
+}
+s = G.apply(lastCoin(G.HOME - 6), { type: 'roll', value: 5 });
+assert.equal(s.turn.player, 1, '6 away: 5 + 1 is not a lone 1');
+s = G.apply(lastCoin(G.HOME - 2), { type: 'roll', value: 1 });
+assert.equal(s.turn.player, 1, '2 away: a 1 does not finish, and more must follow');
+s = G.apply(lastCoin(G.HOME - 1), { type: 'place', player: 0, coin: 1, pos: 5 });
+s = G.apply(s, { type: 'roll', value: 1 });
+assert.equal(s.turn.stage, 'rolling', 'with another coin still out, a 1 rolls again as usual');
+// in a team, someone who isn't in yet can finish with their own first 1
+s = G.newGame({ numPlayers: 2, coins: 6 }, [], [], [['Asha', 'Bala'], []]);
+for (let c = 0; c < 6; c++) s = G.apply(s, { type: 'place', player: 0, coin: c, pos: c ? G.HOME : G.HOME - 1 });
+const sixOne = G.apply(G.apply(s, { type: 'roll', value: 6 }), { type: 'roll', value: 1 });
+assert.equal(sixOne.phase, 'playing'); assert.equal(sixOne.turn.player, 1, '6 then 1 never finishes, even with the 6 thrown away');
+s = G.apply(G.apply(s, { type: 'roll', value: 1 }), { type: 'move', roll: 0, coin: 0 });
+assert.equal(s.phase, 'over');
+s = G.apply(lastCoin(G.HOME - 7), { type: 'roll', value: 6 });
+assert.equal(s.turn.player, 1, '7 away: 6 + 1 cannot finish');
 console.log('chain-finish tests passed');
 
 // Choked (no cut yet): going past the entry ends the turn at once

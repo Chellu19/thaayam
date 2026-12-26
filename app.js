@@ -682,6 +682,7 @@ function rulesSheet() {
         ul(['Coins must land ', b('exactly'), ' on the centre.'],
           ['If your rolls can\'t all be used, the whole turn is skipped and nothing moves. The game only offers moves that leave every roll usable.'],
           ['A 1, 5, 6 or 12 always brings another roll, so you can\'t finish on one: a coin 6 away can\'t go home on a 6.'],
+          [b('The one exception:'), ' if your last coin is one step from the centre and your only roll is a ', b('1'), ', that 1 takes it home and you finish.'],
           ['Rolling stops the moment the rolls can no longer fit — overshooting the centre, or a side that hasn\'t cut going past the entry. With coins still waiting in the yard, it carries on only if a later 1 or 5 bringing one out could take the rolls.'])),
       sec('Playing here',
         ul(['Tap ', b('I\'m this'), ' next to a colour to play it. Only you can roll for it (unless "anyone can move" was turned on).'],

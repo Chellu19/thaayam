@@ -311,3 +311,51 @@ function chokedWithYard(yard) {
   assert.equal(s.turn.stage, 'rolling', 'two coins in the yard could take a 12 each');
 }
 console.log('choke-with-yard tests passed');
+
+// Teams: people share a side's coins, rotate turns, and each needs their own 1
+{
+  const roll = (s, value) => G.apply(s, { type: 'roll', value });
+  const move = s => { const m = G.legalMoves(s)[0]; return G.apply(s, { type: 'move', roll: m.roll, coin: m.coin }); };
+  let s = G.newGame({ numPlayers: 2, coins: 6 }, ['Red', 'Yellow'], [], [['Asha', 'Bala'], []]);
+  assert.equal(s.players[1].members, null, 'the other side is a side of one');
+  assert.equal(G.actorName(s), 'Asha (Red)');
+  assert.equal(G.claimKey(s, 0, 1), '0:1'); assert.equal(G.claimKey(s, 1), '1');
+  s = roll(roll(s, 1), 3);                       // Asha: 1 brings a coin out, 3 moves it
+  s = move(s); s = move(s);
+  assert.equal(s.players[0].coins.filter(p => p === 3).length, 1);
+  assert.equal(s.turn.player, 1);
+  s = roll(s, 2);                                // Yellow: nothing
+  assert.equal(G.actorName(s), 'Bala (Red)', "the side's next turn is the teammate's");
+  s = roll(s, 5);
+  assert.deepEqual(s.turn.discarded, [5], "Bala isn't in: a 5 is thrown away though the team has a coin out");
+  s = roll(s, 3);
+  assert.equal(s.turn.player, 1, 'and the 3 counts for nothing');
+  assert.deepEqual(s.players[0].members.map(m => m.unlocked), [true, false]);
+  s = roll(s, 2);
+  assert.equal(G.actorName(s), 'Asha (Red)');
+  s = roll(s, 2);
+  assert.equal(s.turn.stage, 'moving', 'Asha is still in');
+  s = move(s); s = roll(s, 2);
+  for (let c = 1; c < 6; c++) s = G.apply(s, { type: 'place', player: 0, coin: c, pos: 10 });
+  s = roll(roll(s, 1), 2);                       // Bala's own 1, with no coin left in the yard
+  assert.ok(G.legalMoves(s).some(m => m.value === 1 && m.kind === 'move'), 'the 1 is then an ordinary move');
+  s = move(s); s = move(s);
+  assert.deepEqual(s.players[0].members.map(m => m.unlocked), [true, true]);
+}
+{ // a skipped turn doesn't let anyone in, and a cut's extra turn stays with the same person
+  let s = G.newGame({ numPlayers: 2, coins: 6 }, [], [], [['Asha', 'Bala'], []]);
+  for (let c = 1; c < 6; c++) s = G.apply(s, { type: 'place', player: 0, coin: c, pos: G.HOME });
+  s = G.apply(s, { type: 'place', player: 0, coin: 0, pos: 39 });
+  const victim = G.posOfSquare(2, G.squareOf(0, 42));
+  s = G.apply(s, { type: 'place', player: 1, coin: 0, pos: victim });
+  s = G.apply(s, { type: 'setTurn', player: 0 });
+  s = G.apply(G.apply(s, { type: 'roll', value: 1 }), { type: 'roll', value: 2 });
+  while (s.turn.stage === 'moving') { const m = G.legalMoves(s)[0]; s = G.apply(s, { type: 'move', roll: m.roll, coin: m.coin }); }
+  assert.ok(s.turn.isBonus); assert.equal(s.turn.member, 0);
+  assert.equal(s.players[0].members[0].unlocked, true);
+  s = G.apply(s, { type: 'roll', value: 6 });    // overshoots: the whole turn is undone
+  assert.equal(s.players[1].coins[0], victim);
+  assert.equal(s.players[0].members[0].unlocked, false, 'the 1 is undone with the rest of the turn');
+  assert.equal(s.players[0].nextMember, 1, 'the teammate still plays next');
+}
+console.log('team tests passed');

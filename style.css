@@ -60,6 +60,10 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; margin: 0; }
 .names { display: grid; gap: 8px; }
 .nm { display: flex !important; align-items: center; gap: 10px; }
 .nm input { flex: 1; }
+.nm button, .mate button { flex: none; }
+.mates { display: grid; gap: 6px; margin: 6px 0 6px 34px; justify-items: start; }
+.mate { display: flex; gap: 6px; width: 100%; }
+.mate input { flex: 1; padding: 7px 10px; }
 .nm input.swatch, .swatch { flex: none; width: 24px; height: 24px; }
 .check { display: flex !important; gap: 10px; align-items: flex-start; color: var(--ink) !important; font-size: 14px !important; }
 .check input { margin-top: 3px; width: 18px; height: 18px; }
@@ -197,6 +201,10 @@ button.big { padding: 14px; font-size: 17px; }
 .prow { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; }
 .prow.active { background: color-mix(in srgb, var(--c) 12%, transparent); }
 .pinfo { display: grid; }
+.team { grid-column: 1 / -1; display: grid; gap: 4px; padding-left: 34px; }
+.member { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding: 2px 8px; border-radius: 8px; font-size: 14px; }
+.member.now { background: color-mix(in srgb, var(--c) 22%, transparent); font-weight: 600; }
+.member small { color: var(--muted); font-weight: 400; }
 .pinfo b { font-family: var(--display); }
 .pinfo small, .owner { color: var(--muted); font-size: 12px; }
 .editrow { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }

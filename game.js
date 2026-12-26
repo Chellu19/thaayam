@@ -64,7 +64,23 @@ export function defaultSettings() {
 
 export const isColor = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 
-export function newGame(settings, names = [], colors = []) {
+// Team play: a side may have 2-4 people sharing its coins. They take the side's turns in
+// rotation, and each one's rolls count only after that person has rolled their own 1.
+// `members` is a list of name lists, one per side; fewer than 2 names means a side of one.
+export const MAX_MEMBERS = 4;
+function makeMembers(list) {
+  if (!Array.isArray(list) || list.length < 2) return null;
+  return list.slice(0, MAX_MEMBERS).map((n, i) => ({ name: String(n || '').trim().slice(0, 20) || `Player ${i + 1}`, unlocked: false }));
+}
+// Who is playing the current turn: "Asha (Red)" in a team, otherwise just the side's name.
+export function actorName(state) {
+  const pl = state.players[state.turn.player], m = pl.members?.[state.turn.member];
+  return m ? `${m.name} (${pl.name})` : pl.name;
+}
+// Key a person claims to play as: the side, or one place within a team.
+export const claimKey = (state, player, member = 0) => state.players[player].members ? `${player}:${member}` : String(player);
+
+export function newGame(settings, names = [], colors = [], members = []) {
   const s = { ...defaultSettings(), ...settings };
   s.numPlayers = clamp(s.numPlayers | 0, 2, 4);
   s.coins = clamp(s.coins | 0, MIN_COINS, MAX_COINS);
@@ -77,16 +93,20 @@ export function newGame(settings, names = [], colors = []) {
     unlocked: false,   // has used a 1 to bring out their first coin
     hasCut: false,     // has cut at least once (needed for the inner rings)
     finishedRank: 0,
+    members: makeMembers(members?.[i]),   // null for a side of one
+    nextMember: 0,                         // whose go it is next within the team
   }));
-  return {
+  const state = {
     phase: 'playing',            // 'playing' | 'over'
     settings: s,
     players,
-    turn: freshTurn(0),
+    turn: null,
     winners: [],
     log: ['Game started. Roll a 1 to bring out your first coin.'],
     seq: 0,
   };
+  state.turn = startTurn(state, 0);
+  return state;
 }
 
 function freshTurn(player, bonus = false) {
@@ -96,7 +116,13 @@ function freshTurn(player, bonus = false) {
 // and those rolls then overshoot, the whole turn (cut, finishes and all) is undone.
 function startTurn(state, player) {
   const t = freshTurn(player);
-  t.start = state.players.map(p => ({ coins: [...p.coins], hasCut: p.hasCut, unlocked: p.unlocked }));
+  const pl = state.players[player];
+  if (pl.members) {                  // `unlocked` follows the person whose go it is
+    t.member = pl.nextMember % pl.members.length;
+    pl.unlocked = pl.members[t.member].unlocked;
+  }
+  t.start = state.players.map(p => ({ coins: [...p.coins], hasCut: p.hasCut, unlocked: p.unlocked,
+    ...(p.members && { members: p.members.map(m => ({ ...m })) }) }));
   return t;
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -250,6 +276,7 @@ export function apply(prev, action) {
   const t = state.turn;
   const pl = state.players[t.player];
   const log = m => { state.log.push(m); if (state.log.length > 80) state.log.shift(); };
+  const who = actorName(state);
 
   switch (action.type) {
     case 'roll': {
@@ -264,9 +291,11 @@ export function apply(prev, action) {
       // Before a side's first 1, rolls are thrown away (they still chain on 1/5/6/12).
       if (!pl.unlocked && !t.rolls.includes(1) && v !== 1) (t.discarded ||= []).push(v);
       else t.rolls.push(v);
+      // In a team the 1 itself lets this person in, even if no coin is left in the yard to bring out.
+      if (pl.members && v === 1 && !pl.unlocked) { pl.unlocked = true; log(`${who} rolled a தாயம் — their rolls count now`); }
       // Short-circuit: once the rolls so far can never all be used (an overshoot), stop rolling.
       if (CHAIN_VALUES.includes(v) && t.rolls.length && overshot(state)) {
-        log(`${pl.name} rolled ${t.rolls.join(' + ')} — overshoots, turn skipped, nothing moves`);
+        log(`${who} rolled ${t.rolls.join(' + ')} — overshoots, turn skipped, nothing moves`);
         t.rolls = [];
         t.stage = 'moving';
         settle(state, log, 'overshoot');
@@ -275,7 +304,7 @@ export function apply(prev, action) {
       if (!CHAIN_VALUES.includes(v)) {
         t.stage = 'moving';
         const lost = t.discarded?.length ? ` (lost before the 1: ${t.discarded.join(', ')})` : '';
-        log(`${pl.name} rolled ${t.rolls.join(' + ') || 'nothing usable'}${lost}`);
+        log(`${who} rolled ${t.rolls.join(' + ') || 'nothing usable'}${lost}`);
         settle(state, log);
       }
       return state;
@@ -286,16 +315,16 @@ export function apply(prev, action) {
         || moves.find(x => x.value === t.rolls[action.roll] && x.coin === action.coin);
       if (!m) throw new Error('Illegal move');
       t.rolls.splice(m.roll, 1);
-      state.lastEvent = { type: 'move', player: t.player, coin: m.coin, kind: m.kind, cut: 0, victims: [] };
+      state.lastEvent = { type: 'move', player: t.player, coin: m.coin, kind: m.kind, cut: 0, victims: [], by: pl.members?.[t.member]?.name ?? null };
       if (m.kind === 'spawn') {
         pl.coins[m.coin] = 0;
         if (!pl.unlocked) { pl.unlocked = true; log(`${pl.name} is in! First coin out with a 1.`); }
-        else log(`${pl.name} brought out a coin with a ${m.value}`);
+        else log(`${who} brought out a coin with a ${m.value}`);
       } else {
         pl.coins[m.coin] = m.to;
         doCuts(state, t.player, m.to, log);
-        if (m.to === HOME) log(`${pl.name} got a coin home!`);
-        else log(`${pl.name} moved ${m.value}`);
+        if (m.to === HOME) log(`${who} got a coin home!`);
+        else log(`${who} moved ${m.value}`);
         if (pl.coins.every(p => p === HOME) && !pl.finishedRank) {
           state.winners.push(t.player);
           pl.finishedRank = state.winners.length;
@@ -308,7 +337,7 @@ export function apply(prev, action) {
     case 'endTurn': { // forfeit remaining rolls
       if (state.phase !== 'playing') throw new Error('Game over');
       if (t.stage === 'rolling' && t.rolls.length) throw new Error('Finish rolling first');
-      log(`${pl.name} passed`);
+      log(`${who} passed`);
       t.rolls = [];
       t.stage = 'moving';
       settle(state, log, 'pass');
@@ -320,7 +349,7 @@ export function apply(prev, action) {
       const pos = action.pos;
       if (!(pos === YARD || (pos >= 0 && pos <= HOME))) throw new Error('Bad square');
       p.coins[action.coin] = pos;
-      if (pos >= 0) p.unlocked = true;
+      if (pos >= 0 && !p.members) p.unlocked = true; // in a team each person still needs their own 1
       log(`(edit) ${p.name}'s coin moved by hand`);
       return state;
     }
@@ -373,7 +402,7 @@ function doCuts(state, pIdx, pos, log) {
     // Only the first cut of an ordinary turn earns (and announces) the குத்தாட்டம்.
     if (state.lastEvent) { state.lastEvent.cut = cut; state.lastEvent.bonus = !state.turn.isBonus && !state.turn.cutThisTurn; }
     state.turn.cutThisTurn = true;
-    log(`✂️ ${me.name} cut ${cut} coin${cut > 1 ? 's' : ''}!`);
+    log(`✂️ ${actorName(state)} cut ${cut} coin${cut > 1 ? 's' : ''}!`);
   }
 }
 
@@ -392,20 +421,24 @@ function settle(state, log, forced = false) {
   }
   const me = state.players[t.player];
   if (!forced && t.rolls.length && legalMoves(state).length && !me.finishedRank) return;
-  if (t.rolls.length && !forced) log(`${me.name} can't use all of ${t.rolls.join(' + ')} — turn skipped, nothing moves`);
+  const who = actorName(state);
+  if (t.rolls.length && !forced) log(`${who} can't use all of ${t.rolls.join(' + ')} — turn skipped, nothing moves`);
   // A cut earned a குத்தாட்டம் that can't be played out: rewind the whole turn.
   const skipped = forced === 'overshoot' || (!forced && t.rolls.length);
   if (skipped && t.isBonus && t.start) {
-    t.start.forEach((b, i) => Object.assign(state.players[i], { coins: [...b.coins], hasCut: b.hasCut, unlocked: b.unlocked }));
+    t.start.forEach((b, i) => Object.assign(state.players[i], { coins: [...b.coins], hasCut: b.hasCut, unlocked: b.unlocked, ...(b.members && { members: b.members.map(m => ({ ...m })) }) }));
     if (state.lastEvent) state.lastEvent.rewind = true;
-    log(`${me.name}'s குத்தாட்டம் overshoots — the whole turn is undone, the cut coins go back`);
+    log(`${who}'s குத்தாட்டம் overshoots — the whole turn is undone, the cut coins go back`);
   }
+  // A person's first 1 sticks only if the turn wasn't skipped, like everything else in it.
+  if (me.members && !skipped && me.unlocked) me.members[t.member].unlocked = true;
   // At most one kuththaattam per turn: a cut made during the extra turn earns nothing more.
   if (t.cutThisTurn && !t.isBonus && !me.finishedRank) {
-    state.turn = { ...freshTurn(t.player, true), start: t.start };
-    log(`குத்தாட்டம்! ${me.name} gets one extra turn.`);
+    state.turn = { ...freshTurn(t.player, true), start: t.start, ...(me.members && { member: t.member }) };
+    log(`குத்தாட்டம்! ${who} gets one extra turn.`);
     return;
   }
+  if (me.members) me.nextMember = (t.member + 1) % me.members.length;   // a teammate plays the side's next turn
   let n = t.player;
   do { n = (n + 1) % state.players.length; } while (state.players[n].finishedRank);
   state.turn = startTurn(state, n);

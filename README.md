@@ -7,6 +7,7 @@ WebRTC through PeerJS's free public broker. The host's browser holds the game.
 ## What we built
 - **Rooms:** create a room → share the 5-letter code or invite link → others join from any browser/phone.
 - **Live board:** everyone sees the same coins; each person taps "I'm this" to take a colour.
+- **Teams:** 2–4 people can share a colour and its coins. They take the side's turns in rotation, and each person's rolls count only after their own first 1 (தாயம்), even if a teammate is already in. Sides can be different sizes.
 - **Team colours:** pick any colour for each team at setup (colour picker), or change it mid-game by tapping the team's dot.
 - **Rules built in:** 2–4 sides, 6–12 coins each, cowrie shells (each 50/50) or two 0–3 dice chosen at setup, or type in a real roll; a chain that already overshoots ends the turn at once,
   chaining on 1/5/6/12, spawning with 1 (first) then 1/5, cutting, kuththaattam (an overshooting kuththaattam undoes the whole turn), exact finish.

@@ -31,7 +31,7 @@ let room = { code: null, game: null, claims: {}, people: {}, history: [] };   //
 let host = { game: null, claims: {}, people: {}, history: [] };               // the authority (host / local only)
 let mode = null;               // 'local' | 'host' | 'guest'
 let net = { peer: null, conns: new Map(), hostConn: null, status: 'offline', lostAt: 0 };
-let ui = { selRoll: null, edit: false, editSel: null, shells: null, rolling: false, toast: '', setup: G.defaultSettings(), names: ['', '', '', ''], colors: [...G.COLORS] };
+let ui = { selRoll: null, edit: false, editSel: null, shells: null, rolling: false, toast: '', setup: G.defaultSettings(), names: ['', '', '', ''], members: [[], [], [], []], colors: [...G.COLORS] };
 
 const saveHost = () => {
   if (mode === 'local') LS.setItem('thaayam-local', JSON.stringify({ game: host.game, history: host.history.slice(-30) }));
@@ -45,7 +45,7 @@ function handle(msg, from) {
     if (msg.type === 'hello') { host.people[from] = { name: String(msg.name || 'Guest').slice(0, 20) }; }
     else if (msg.type === 'newGame') {
       if (g) host.history.push(g);
-      host.game = G.newGame(msg.settings, msg.names, msg.colors);
+      host.game = G.newGame(msg.settings, msg.names, msg.colors, msg.members);
       host.claims = {};
     } else if (msg.type === 'claim') {
       const k = String(msg.player);
@@ -72,7 +72,7 @@ function handle(msg, from) {
 
 function mayPlay(g, who) {
   if (g.settings.anyoneCanMove) return true;
-  const owner = host.claims[String(g.turn.player)];
+  const owner = host.claims[G.claimKey(g, g.turn.player, g.turn.member)];
   return !owner || owner === who || !host.people[owner];
 }
 
@@ -128,7 +128,7 @@ function apply(snap, prev) {
   } else ui.selRoll = null;
   const anims = prev && g && g.seq > prev.seq ? planMoves(prev, g) : [];
   // Chime when a new turn starts for a colour this person has taken (works in background tabs too).
-  if (prev && g && g.seq > prev.seq && mode !== 'local' && g.phase === 'playing' && room.claims[String(g.turn.player)] === myId) {
+  if (prev && g && g.seq > prev.seq && mode !== 'local' && g.phase === 'playing' && room.claims[G.claimKey(g, g.turn.player, g.turn.member)] === myId) {
     const t = g.turn, pt = prev.turn;
     const started = t.stage === 'rolling' && !t.rolls.length && !(t.discarded || []).length;
     const changed = pt.player !== t.player || pt.stage !== 'rolling' || pt.rolls.length || (pt.discarded || []).length;
@@ -342,7 +342,7 @@ function cutMoment(g, ev) {
   // Only the first cut of a turn earns the குத்தாட்டம்; later cuts still get the dance, as a plain வெட்டு! (cut).
   const who = g.players[ev.player];
   const names = ev.victims.map(i => g.players[i].name).join(' & ');
-  const cut = `${who.name} cut ${names}${ev.cut > 1 ? ` ×${ev.cut}` : ''}`;
+  const cut = `${ev.by || who.name} cut ${names}${ev.cut > 1 ? ` ×${ev.cut}` : ''}`;
   showBanner(who.color, ev.bonus ? 'குத்தாட்டம்!' : 'வெட்டு!', ev.bonus ? `${cut} — one more turn` : cut, false);
 }
 
@@ -350,7 +350,7 @@ function cutMoment(g, ev) {
 function homeMoment(g, ev) {
   const who = g.players[ev.player];
   const home = who.coins.filter(p => p === G.HOME).length;
-  const sub = who.finishedRank ? `${who.name} is home — finished #${who.finishedRank}!` : `${who.name} got a coin home · ${home}/${who.coins.length}`;
+  const sub = who.finishedRank ? `${who.name} is home — finished #${who.finishedRank}!` : `${ev.by || who.name} got a coin home · ${home}/${who.coins.length}`;
   showBanner(who.color, 'பழம்!', sub, true);
 }
 
@@ -526,7 +526,7 @@ function flash(msg) { ui.toast = msg; render(); clearTimeout(toastTimer); toastT
 function iControlTurn() {
   const g = room.game; if (!g) return false;
   if (g.settings.anyoneCanMove) return true;
-  const owner = room.claims[String(g.turn.player)];
+  const owner = room.claims[G.claimKey(g, g.turn.player, g.turn.member)];
   return !owner || owner === myId || !room.people[owner];
 }
 
@@ -667,6 +667,10 @@ function rulesSheet() {
         ul(['Nothing moves until you roll a ', b('1'), '. That 1 brings out your first coin.'],
           ['Rolls before your first 1 are thrown away (a 5, 6 or 12 still lets you roll again).'],
           ['After that, while coins are waiting, every ', b('1'), ' and ', b('5'), ' must bring one out.'])),
+      sec('Playing in teams',
+        ul(['Two to four people can share one colour and its coins. Add them with ', b('+ Teammate'), ' when setting up.'],
+          ['Teammates take their side\'s turns one after another; a ', ta('குத்தாட்டம்'), ' is played by whoever made the cut.'],
+          ['Each person needs their own ', b('1'), ' (', ta('தாயம்'), '). Until then their rolls are thrown away, even if a teammate is already in and moving.'])),
       sec(['Cutting and ', ta('குத்தாட்டம்')],
         ul(['Land on an opponent\'s coin on a non-safe square and it goes back to their yard — every coin of theirs on that square.'],
           ['A cut earns one extra turn: ', ta('குத்தாட்டம்'), ' (kuththaattam). Only one per turn, however many you cut, and a cut during the extra turn earns nothing more.'],
@@ -762,10 +766,16 @@ function setupPanel() {
       h('h2', {}, 'New game'),
       mode !== 'local' ? h('p', { class: 'sub' }, 'Share the room code ', h('b', {}, room.code), ' or the invite link. Anyone in the room can set up and start.') : null,
       h('div', { class: 'grid2' }, num('Players / teams', 'numPlayers', 2, 4), num('Coins each', 'coins', G.MIN_COINS, G.MAX_COINS)),
-      h('div', { class: 'names' }, seats.map((seat, i) => h('label', { class: 'nm' },
+      h('div', { class: 'names' }, seats.map((seat, i) => h('div', { class: 'side-setup' }, h('div', { class: 'nm' },
         h('input', { type: 'color', class: 'swatch', value: ui.colors[seat], title: 'Pick this team\'s colour',
           oninput: e => { ui.colors[seat] = e.target.value; }, onchange: () => render() }),
-        h('input', { placeholder: (ui.colors[seat] !== G.COLORS[seat] ? `Team ${i + 1}` : G.COLOR_NAMES[seat] + ' team') + ' name', value: ui.names[i], maxlength: 20, oninput: e => { ui.names[i] = e.target.value; } })))),
+        h('input', { placeholder: (ui.colors[seat] !== G.COLORS[seat] ? `Team ${i + 1}` : G.COLOR_NAMES[seat] + ' team') + ' name', value: ui.names[i], maxlength: 20, oninput: e => { ui.names[i] = e.target.value; } }),
+        ui.members[seat].length ? null : h('button', { class: 'small ghost', title: 'Several people share this colour', onclick: () => { ui.members[seat] = ['', '']; render(); } }, '+ Teammate')),
+        ui.members[seat].length ? h('div', { class: 'mates' }, ui.members[seat].map((name, m) => h('div', { class: 'mate' },
+          h('input', { placeholder: `Player ${m + 1}`, 'aria-label': `Player ${m + 1} name`, value: name, maxlength: 20, oninput: e => { ui.members[seat][m] = e.target.value; } }),
+          h('button', { class: 'small ghost', 'aria-label': `Remove player ${m + 1}`, onclick: () => { ui.members[seat].splice(m, 1); if (ui.members[seat].length < 2) ui.members[seat] = []; render(); } }, '✕'))),
+          ui.members[seat].length < G.MAX_MEMBERS ? h('button', { class: 'small ghost', onclick: () => { ui.members[seat].push(''); render(); } }, '+ Teammate') : null) : null))),
+      seats.some(seat => ui.members[seat].length) ? h('p', { class: 'hint' }, 'Teammates share the same coins and take the side\'s turns one after another. Each person\'s rolls only count once they have rolled their own தாயம் (1).') : null,
       h('p', { class: 'hint' }, 'Coins can only go into the inner 5×5 square after their side has cut someone. ✕ squares are safe.'),
       h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'Throw with'),
         h('div', { class: 'seg' }, Object.entries(G.DICE).map(([k, d]) => h('button', {
@@ -775,7 +785,7 @@ function setupPanel() {
         ? 'Two long dice with sides 0, 1, 2, 3, added up; 0 + 0 counts as 12. A 3 is most likely; 6 and 12 each come 1 in 16.'
         : 'Six cowries, each 50/50; count the ones face up, none up = 12. A 3 is most likely; 6 and 12 each come 1 in 64.'),
       check('Anyone can move for any colour', 'anyoneCanMove', 'Off: once someone picks a colour, only they can roll for it.'),
-      h('button', { class: 'primary', onclick: () => send({ type: 'newGame', settings: { ...s }, names, colors: seats.map(seat => ui.colors[seat]) }) }, 'Start game')));
+      h('button', { class: 'primary', onclick: () => send({ type: 'newGame', settings: { ...s }, names, colors: seats.map(seat => ui.colors[seat]), members: seats.map(seat => ui.members[seat]) }) }, 'Start game')));
 }
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1029,11 +1039,13 @@ function turnPanel(g) {
       h('button', { class: 'primary', onclick: () => { room.game = null; ui.setup = { ...g.settings }; render(); } }, 'New game'));
   }
   const mine = iControlTurn();
-  const owner = room.claims[String(t.player)];
+  const owner = room.claims[G.claimKey(g, t.player, t.member)];
   const who = owner && room.people[owner] ? room.people[owner].name : null;
+  const person = p.members?.[t.member];
   const kids = [
     h('div', { class: 'whose', style: `--c:${p.color}` },
-      h('i', { class: 'dot' }), h('span', {}, h('b', {}, p.name), t.isBonus ? ' · குத்தாட்டம் turn' : "'s turn"),
+      h('i', { class: 'dot' }), h('span', {}, h('b', {}, person ? person.name : p.name), t.isBonus ? ' · குத்தாட்டம் turn' : "'s turn"),
+      person ? h('small', {}, p.name) : null,
       who ? h('small', {}, ` (${owner === myId ? 'you' : who})`) : null),
   ];
   if (t.stage === 'rolling') {
@@ -1041,7 +1053,7 @@ function turnPanel(g) {
     kids.push(h('div', { class: 'rolls' },
       lost.map(v => h('span', { class: 'chip done dead', title: 'Thrown away — came before the first 1' }, v)),
       t.rolls.map(v => h('span', { class: 'chip done' }, v)),
-      !t.rolls.length && !lost.length ? h('span', { class: 'hint' }, p.unlocked ? 'Roll. 1, 5, 6, 12 roll again.' : 'Needs a 1 to start. Rolls before it are thrown away.') : null));
+      !t.rolls.length && !lost.length ? h('span', { class: 'hint' }, p.unlocked ? 'Roll. 1, 5, 6, 12 roll again.' : person ? `${person.name} needs their own 1 (தாயம்) first. Rolls before it are thrown away.` : 'Needs a 1 to start. Rolls before it are thrown away.') : null));
     const last = [...lost, ...t.rolls].length ? (t.rolls.length ? t.rolls[t.rolls.length - 1] : lost[lost.length - 1]) : null;
     if (last != null) kids.push(h('div', { class: 'hint' }, 'Rolled a ' + last + ' — roll again!' + (!p.unlocked && !t.rolls.includes(1) ? ' Still waiting for a 1.' : '')));
     kids.push(shellTray(g));
@@ -1060,26 +1072,36 @@ function turnPanel(g) {
     if (sel != null && moves.some(m => m.value === sel && m.kind === 'spawn')) kids.push(h('div', { class: 'hint' }, `A ${sel} must bring out a coin — tap one in your yard.`));
     kids.push(sureButton('skip', 'Skip remaining rolls', 'Tap again to skip', () => act({ type: 'endTurn' }), { class: 'small ghost', disabled: !mine }));
   }
-  if (!mine) kids.push(h('div', { class: 'hint warn' }, `Waiting for ${who || p.name}…`));
+  if (!mine) kids.push(h('div', { class: 'hint warn' }, `Waiting for ${who || person?.name || p.name}…`));
   return h('div', { class: 'panel turn' }, kids);
+}
+
+// "I'm this" / Release / who has it, for a side or for one place in a team.
+function claimButton(key) {
+  if (mode === 'local') return null;
+  const owner = room.claims[key];
+  if (owner === myId) return h('button', { class: 'small ghost', onclick: () => send({ type: 'claim', player: key, release: true }) }, 'Release');
+  if (owner && room.people[owner]) return h('small', { class: 'owner' }, room.people[owner].name);
+  return h('button', { class: 'small', onclick: () => send({ type: 'claim', player: key }) }, "I'm this");
 }
 
 function playersPanel(g) {
   return h('div', { class: 'panel' }, h('h4', {}, 'Colours'),
     g.players.map((p, i) => {
-      const owner = room.claims[String(i)];
-      const ownerName = owner && room.people[owner] ? (owner === myId ? 'you' : room.people[owner].name) : null;
       const home = p.coins.filter(x => x === G.HOME).length;
       const out = p.coins.filter(x => x >= 0 && x < G.HOME).length;
       return h('div', { class: 'prow' + (i === g.turn.player ? ' active' : ''), style: `--c:${p.color}` },
         h('input', { type: 'color', class: 'swatch', value: p.color, title: 'Change colour',
           onchange: e => act({ type: 'recolor', player: i, color: e.target.value }) }),
         h('div', { class: 'pinfo' }, h('b', {}, p.name, p.finishedRank ? ` · #${p.finishedRank}` : ''),
-          h('small', {}, `${out} out · ${home}/${p.coins.length} home` + (p.hasCut ? ' · cut ✂' : G.mayEnter(g, i) ? ' · may go in (nothing to cut)' : ' · needs a cut to go in') + (p.unlocked ? '' : ' · needs a 1'))),
-        mode === 'local' ? null : (owner === myId
-          ? h('button', { class: 'small ghost', onclick: () => send({ type: 'claim', player: i, release: true }) }, 'Release')
-          : ownerName ? h('small', { class: 'owner' }, ownerName)
-            : h('button', { class: 'small', onclick: () => send({ type: 'claim', player: i }) }, "I'm this")),
+          h('small', {}, `${out} out · ${home}/${p.coins.length} home` + (p.hasCut ? ' · cut ✂' : G.mayEnter(g, i) ? ' · may go in (nothing to cut)' : ' · needs a cut to go in') + (p.members || p.unlocked ? '' : ' · needs a 1'))),
+        p.members ? null : claimButton(String(i)),
+        p.members ? h('div', { class: 'team' }, p.members.map((m, k) => {
+          const now = i === g.turn.player && k === g.turn.member;
+          const isIn = now ? p.unlocked : m.unlocked;
+          return h('div', { class: 'member' + (now ? ' now' : '') },
+            h('span', {}, m.name, h('small', {}, isIn ? ' · in' : ' · needs a 1')), claimButton(G.claimKey(g, i, k)));
+        })) : null,
         ui.edit ? h('div', { class: 'editrow' },
           h('button', { class: 'small ghost', onclick: () => act({ type: 'setTurn', player: i }) }, 'Give turn'),
           h('button', { class: 'small ghost', onclick: () => act({ type: 'toggleFlag', player: i, flag: 'hasCut' }) }, p.hasCut ? 'Unset cut' : 'Set cut'),
@@ -1095,7 +1117,7 @@ function toolsPanel(g) {
   return h('div', { class: 'panel tools' },
     h('button', { class: 'small', disabled: !room.canUndo, onclick: () => send({ type: 'undo' }) }, '↶ Undo'),
     h('button', { class: 'small' + (ui.edit ? ' on' : ''), onclick: () => { ui.edit = !ui.edit; ui.editSel = null; render(); } }, ui.edit ? 'Done fixing' : 'Fix board'),
-    sureButton('restart', 'Restart', 'Tap again — new game (Undo brings this one back)', () => { ui.setup = { ...g.settings }; send({ type: 'newGame', settings: g.settings, names: g.players.map(p => p.name), colors: g.players.map(p => p.color) }); }, { class: 'small ghost' }),
+    sureButton('restart', 'Restart', 'Tap again — new game (Undo brings this one back)', () => { ui.setup = { ...g.settings }; send({ type: 'newGame', settings: g.settings, names: g.players.map(p => p.name), colors: g.players.map(p => p.color), members: g.players.map(p => p.members?.map(m => m.name) || []) }); }, { class: 'small ghost' }),
     ui.edit ? h('p', { class: 'hint' }, ui.editSel ? 'Now tap a square (or that colour\'s yard) to put it there.' : 'Tap any coin, then where it should be. Rules are not checked.') : null);
 }
 

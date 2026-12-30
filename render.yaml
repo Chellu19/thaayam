@@ -1,4 +1,4 @@
-# Render Blueprint: serves the game as a free static site.
+# Render Blueprint: the game page (free static site) and the room server (free web service).
 services:
   - type: web
     name: thaayam
@@ -9,3 +9,12 @@ services:
       - path: /*
         name: Cache-Control
         value: no-cache
+
+  - type: web
+    name: thaayam-rooms
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm test && npm run test:server
+    startCommand: npm start
+    healthCheckPath: /

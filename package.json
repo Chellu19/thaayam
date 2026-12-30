@@ -1,1 +1,11 @@
-{"type":"module","private":true,"scripts":{"test":"node test/rules.test.mjs"}}
+{
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/rules.test.mjs",
+    "test:server": "node test/server.test.mjs"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}
